@@ -6,40 +6,61 @@ const SUPABASE_KEY = 'sb_publishable_tmyvceTKYJMrr907MgGbwQ_0mvlX3F0';
 
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// Estado global
+// Estado global - Tarefas
 let tarefas = [];
 let membros = [];
 let categorias = [];
 let placarSemanal = [];
+
+// Estado global - Mercado & Compras
+let produtos = [];
 let compras = [];
-let compraErro = null;
-let offsetSemana = 0; // 0 = começa hoje; 1 = próximos 7 dias depois; -1 = 7 dias antes
-const diasSelecionados = new Set();
+let itensCompra = [];
 
 let abaAtual = 'afazeres';
-let sessaoAtual = null;
-let canalRealtime = null;
-let euId = localStorage.getItem('quem-sou-eu') || '';
 let editandoId = null;
 let trocaRapidaTarefaId = null;
 const caixasSubAberta = new Set();
 
-// Instâncias dos gráficos Chart.js
+// Gráficos Chart.js
 let chartStatus = null;
 let chartPessoas = null;
 let chartSemana = null;
+let chartPrecoProduto = null;
 
-// Filtros da aba Afazeres
+// Filtros Tarefas
 let filtroStatusAfazeres = 'todos';
 let filtroPessoaAfazeres = 'todos';
 let filtroCatAfazeres = 'todas';
 let buscaAfazeres = '';
 
-// Filtros e paginação da aba Concluídos
 let limiteConcluidos = 10;
 let buscaConcluidos = '';
 let filtroCatConcluidos = 'todas';
 let filtroPessoaConcluidos = 'todos';
+
+// Filtros e Estado Mercado
+let editandoCompraId = null;
+let editandoProdutoId = null;
+let fotoBase64Atual = null;
+let filtroStatusMercado = 'todos';
+let filtroCorredorMercado = 'todos';
+let buscaMercado = '';
+let buscaCatalogo = '';
+let filtroCorredorCatalogo = 'todos';
+const comprasHistoricoExpandidas = new Set();
+
+const CORREDORES_ICONES = {
+  'Hortifruti': '🥬',
+  'Açougue': '🥩',
+  'Padaria & Frios': '🧀',
+  'Mercearia': '🍝',
+  'Bebidas': '🥤',
+  'Limpeza': '🧹',
+  'Higiene': '🧴',
+  'Pets': '🐾',
+  'Outros': '📦',
+};
 
 // Elementos do DOM
 const appShellEl = document.querySelector('.app-shell');
@@ -54,28 +75,45 @@ const selectCategoriaEl = document.getElementById('select-categoria');
 const inputDataEl = document.getElementById('input-data');
 const selectTurnoEl = document.getElementById('select-turno');
 const selectRecorrenciaEl = document.getElementById('select-recorrencia');
-const selectPontosEl = document.getElementById('select-pontos');
-const inputObservacoesEl = document.getElementById('input-observacoes');
-const checkRodizioEl = document.getElementById('check-rodizio');
-const blocoDiasSemanaEl = document.getElementById('bloco-dias-semana');
-const blocoRodizioEl = document.getElementById('bloco-rodizio');
 const statusConexaoEl = document.getElementById('status-conexao');
 
-// Data de hoje calculada na hora (o app pode ficar aberto de um dia para o outro)
-function hojeISO() {
-  return new Date().toLocaleDateString('en-CA');
-}
-inputDataEl.value = hojeISO();
+const hojeISO = new Date().toLocaleDateString('en-CA');
+inputDataEl.value = hojeISO;
+document.getElementById('input-compra-data').value = hojeISO;
 
-// Só aceita cores no formato #rgb / #rrggbb (o valor vai direto para o atributo style)
-function corSegura(cor) {
-  return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cor || '') ? cor : '#64748b';
-}
-
+// =========================================================
+// UTILITÁRIOS GERAIS
+// =========================================================
 function escaparHTML(texto) {
   const div = document.createElement('div');
   div.textContent = texto ?? '';
   return div.innerHTML;
+}
+
+function formatarMoeda(valor) {
+  return Number(valor || 0).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function formatarQtd(qtd) {
+  return Number(qtd || 0).toLocaleString('pt-BR', {
+    maximumFractionDigits: 3,
+  });
+}
+
+function formatarDataBR(dataISO) {
+  if (!dataISO) return '';
+  if (dataISO === hojeISO) return 'Hoje';
+  const [ano, mes, dia] = dataISO.split('-');
+  return `${dia}/${mes}`;
+}
+
+function formatarDataCompletaBR(dataISO) {
+  if (!dataISO) return '';
+  const [ano, mes, dia] = dataISO.split('-');
+  return `${dia}/${mes}/${ano}`;
 }
 
 function mostrarToast(mensagem, tipo = 'sucesso') {
@@ -93,96 +131,49 @@ function mostrarToast(mensagem, tipo = 'sucesso') {
   }, 2800);
 }
 
-function tarefaEstaAtrasada(tarefa) {
-  return !tarefa.concluida && tarefa.data_prevista < hojeISO();
+// Redimensiona e comprime foto da etiqueta no navegador antes de salvar
+function comprimirImagemBase64(file, maxLargura = 640, qualidade = 0.68) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        let largura = img.width;
+        let altura = img.height;
+        if (largura > maxLargura) {
+          altura = Math.round((altura * maxLargura) / largura);
+          largura = maxLargura;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = largura;
+        canvas.height = altura;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, largura, altura);
+        resolve(canvas.toDataURL('image/jpeg', qualidade));
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
-function isoParaData(iso) {
-  const [ano, mes, dia] = iso.split('-').map(Number);
-  return new Date(ano, mes - 1, dia);
+function abrirModalFoto(base64Src, titulo) {
+  document.getElementById('modal-foto-img').src = base64Src;
+  document.getElementById('modal-foto-legenda').textContent = titulo || 'Foto da Etiqueta';
+  document.getElementById('modal-foto').classList.remove('oculto');
 }
 
-function dataParaISO(data) {
-  return data.toLocaleDateString('en-CA');
-}
+document.getElementById('btn-fechar-modal-foto').addEventListener('click', () => {
+  document.getElementById('modal-foto').classList.add('oculto');
+});
 
-function somarDias(iso, dias) {
-  const d = isoParaData(iso);
-  d.setDate(d.getDate() + dias);
-  return dataParaISO(d);
-}
-
-const RECORRENCIAS = ['diaria', 'dias_semana', 'semanal', 'quinzenal', 'mensal'];
-
-function ehRecorrente(tarefa) {
-  return RECORRENCIAS.includes(tarefa.recorrencia);
-}
-
-// Calcula a data da próxima repetição a partir da data prevista (ou de hoje, se estiver atrasada)
-function calcularProximaData(dataAtualISO, recorrencia, diasSemana = []) {
-  const hoje = hojeISO();
-  const baseISO = dataAtualISO < hoje ? hoje : dataAtualISO;
-
-  if (recorrencia === 'semanal') return somarDias(baseISO, 7);
-  if (recorrencia === 'quinzenal') return somarDias(baseISO, 14);
-
-  if (recorrencia === 'dias_semana' && diasSemana && diasSemana.length > 0) {
-    for (let i = 1; i <= 7; i++) {
-      const candidato = somarDias(baseISO, i);
-      if (diasSemana.includes(isoParaData(candidato).getDay())) return candidato;
-    }
+document.getElementById('modal-foto').addEventListener('click', (e) => {
+  if (e.target.id === 'modal-foto') {
+    document.getElementById('modal-foto').classList.add('oculto');
   }
-
-  if (recorrencia === 'mensal') {
-    // Mesmo dia do mês da data original (ajusta para o último dia em meses mais curtos)
-    const original = isoParaData(dataAtualISO);
-    const diaAlvo = original.getDate();
-    let ano = original.getFullYear();
-    let mes = original.getMonth();
-    let candidato;
-    do {
-      mes += 1;
-      const ultimoDia = new Date(ano, mes + 1, 0).getDate();
-      candidato = dataParaISO(new Date(ano, mes, Math.min(diaAlvo, ultimoDia)));
-    } while (candidato <= hoje);
-    return candidato;
-  }
-
-  return somarDias(baseISO, 1);
-}
-
-// Rodízio: próxima pessoa na ordem da lista de moradores
-function proximoMembroRodizio(membroAtualId) {
-  if (membros.length === 0) return membroAtualId;
-  const idx = membros.findIndex((m) => m.id === membroAtualId);
-  return membros[(idx + 1) % membros.length].id;
-}
-
-const NOMES_DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-
-function descreverRecorrencia(tarefa) {
-  switch (tarefa.recorrencia) {
-    case 'diaria': return '🔁 Diária';
-    case 'semanal': return '📅 Semanal';
-    case 'quinzenal': return '🗓️ Quinzenal';
-    case 'mensal': return '🌙 Mensal';
-    case 'dias_semana': {
-      const dias = [...(tarefa.dias_semana || [])].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-      return '📆 ' + (dias.length ? dias.map((d) => NOMES_DIAS[d]).join(', ') : 'Dias da semana');
-    }
-    default: return '';
-  }
-}
-
-function formatarDataHoraConclusao(isoString) {
-  if (!isoString) return 'Concluída';
-  const dt = new Date(isoString);
-  const dia = String(dt.getDate()).padStart(2, '0');
-  const mes = String(dt.getMonth() + 1).padStart(2, '0');
-  const hora = String(dt.getHours()).padStart(2, '0');
-  const min = String(dt.getMinutes()).padStart(2, '0');
-  return `${dia}/${mes} às ${hora}:${min}`;
-}
+});
 
 // =========================================================
 // NAVEGAÇÃO POR ABAS E BARRA LATERAL RETRÁTIL
@@ -210,35 +201,53 @@ function mudarAba(novaAba) {
     btn.classList.toggle('active', btn.dataset.aba === novaAba);
   });
 
-  ['afazeres', 'semana', 'compras', 'concluidos', 'estatisticas', 'configuracoes'].forEach((aba) => {
-    document.getElementById(`view-${aba}`).classList.toggle('oculto', novaAba !== aba);
+  const todasViews = [
+    'afazeres',
+    'concluidos',
+    'estatisticas',
+    'mercado',
+    'mercado-historico',
+    'mercado-produtos',
+    'configuracoes',
+  ];
+
+  todasViews.forEach((v) => {
+    document.getElementById(`view-${v}`).classList.toggle('oculto', v !== novaAba);
   });
 
   const titulos = {
     afazeres: ['Afazeres', 'Tarefas pendentes da casa'],
-    semana: ['Semana', 'Planejamento dos próximos dias'],
-    compras: ['Lista de Compras', 'Compartilhada com todos da casa'],
     concluidos: ['Concluídos', 'Histórico de tarefas finalizadas'],
     estatisticas: ['Estatísticas', 'Indicadores de desempenho e divisão da casa'],
+    mercado: ['Carrinho & Lista', 'Controle de orçamento e itens por corredor'],
+    'mercado-historico': ['Histórico & Preços', 'Compras anteriores e variação de valores'],
+    'mercado-produtos': ['Catálogo de Produtos', 'Base de itens, unidades e preços de referência'],
     configuracoes: ['Configurações', 'Gerencie moradores e cômodos da casa'],
   };
 
   document.getElementById('titulo-pagina').textContent = titulos[novaAba][0];
   document.getElementById('subtitulo-pagina').textContent = titulos[novaAba][1];
 
+  // Botão principal do topo muda conforme o contexto (Tarefas vs Mercado)
+  const btnTopo = document.getElementById('btn-nova-tarefa');
+  if (novaAba.startsWith('mercado')) {
+    btnTopo.textContent = '+ Nova Compra';
+  } else {
+    btnTopo.textContent = '+ Nova Tarefa';
+  }
+
   if (novaAba === 'concluidos') {
     limiteConcluidos = 10;
     renderizarConcluidos();
   } else if (novaAba === 'estatisticas') {
     renderizarEstatisticas();
-  } else if (novaAba === 'semana') {
-    renderizarSemana();
-  } else if (novaAba === 'compras') {
-    renderizarCompras();
+  } else if (novaAba === 'mercado') {
+    renderizarModuloMercado();
+  } else if (novaAba === 'mercado-historico') {
+    renderizarHistoricoMercado();
+  } else if (novaAba === 'mercado-produtos') {
+    renderizarCatalogoProdutos();
   }
-
-  // O formulário de tarefa só aparece nas abas de tarefas
-  if (novaAba !== 'afazeres' && novaAba !== 'semana') painelFormularioEl.classList.add('oculto');
 
   fecharSidebarMobile();
 }
@@ -248,12 +257,115 @@ document.querySelectorAll('.nav-item').forEach((btn) => {
 });
 
 // =========================================================
-// FORMULÁRIO RECOLHÍVEL (NOVA TAREFA / EDIÇÃO)
+// LEITURA DO BANCO DE DADOS (TAREFAS + MERCADO)
 // =========================================================
-function abrirFormulario(modoEdicao = false) {
-  if (abaAtual !== 'afazeres' && abaAtual !== 'semana') {
-    mudarAba('afazeres');
+async function carregarMembros() {
+  const { data, error } = await db.from('membros').select('*').order('nome', { ascending: true });
+  if (error) throw error;
+  membros = data;
+  renderizarMembros();
+}
+
+async function carregarCategorias() {
+  const { data, error } = await db.from('categorias').select('*').order('nome', { ascending: true });
+  if (error) throw error;
+  categorias = data;
+  renderizarCategorias();
+}
+
+async function carregarPlacarSemanal() {
+  const { data, error } = await db.from('placar_semanal').select('*');
+  if (!error && data) {
+    placarSemanal = data;
+    renderizarPlacarSemanal();
   }
+}
+
+async function carregarTarefas() {
+  const { data, error } = await db
+    .from('tarefas')
+    .select(`
+      *,
+      responsavel:membros!membro_id(id, nome, cor),
+      quem_concluiu:membros!concluida_por(id, nome, cor),
+      categorias(id, nome, icone),
+      subtarefas(id, titulo, feita)
+    `)
+    .order('data_prevista', { ascending: true })
+    .order('id', { ascending: false });
+
+  if (error) throw error;
+
+  tarefas = data.map((t) => ({
+    ...t,
+    subtarefas: (t.subtarefas || []).sort((a, b) => a.id - b.id),
+  }));
+
+  atualizarContadoresGerais();
+  renderizarFiltrosAfazeres();
+  renderizarAfazeres();
+  renderizarConcluidos();
+
+  if (abaAtual === 'estatisticas') renderizarEstatisticas();
+}
+
+async function carregarDadosMercado() {
+  const [resProd, resComp, resItens] = await Promise.all([
+    db.from('produtos').select('*').order('nome', { ascending: true }),
+    db.from('compras').select('*').order('data', { ascending: false }).order('id', { ascending: false }),
+    db.from('itens_compra').select('*').order('id', { ascending: true }),
+  ]);
+
+  if (resProd.error) throw resProd.error;
+  if (resComp.error) throw resComp.error;
+  if (resItens.error) throw resItens.error;
+
+  produtos = resProd.data || [];
+  compras = resComp.data || [];
+  itensCompra = resItens.data || [];
+
+  atualizarDatalistProdutos();
+  renderizarModuloMercado();
+  renderizarCatalogoProdutos();
+  if (abaAtual === 'mercado-historico') {
+    renderizarHistoricoMercado();
+  }
+}
+
+async function recarregarTudo() {
+  await Promise.all([carregarMembros(), carregarCategorias()]);
+  await Promise.all([carregarTarefas(), carregarPlacarSemanal(), carregarDadosMercado()]);
+  statusConexaoEl.textContent = 'PostgreSQL conectado';
+  statusConexaoEl.style.color = '';
+}
+
+// =========================================================
+// MÓDULO 1: TAREFAS DA CASA
+// =========================================================
+function tarefaEstaAtrasada(tarefa) {
+  return !tarefa.concluida && tarefa.data_prevista < hojeISO;
+}
+
+function calcularProximaData(dataAtualISO, recorrencia) {
+  const baseISO = dataAtualISO < hojeISO ? hojeISO : dataAtualISO;
+  const [ano, mes, dia] = baseISO.split('-').map(Number);
+  const data = new Date(ano, mes - 1, dia);
+  data.setDate(data.getDate() + (recorrencia === 'semanal' ? 7 : 1));
+  return data.toLocaleDateString('en-CA');
+}
+
+function formatarDataHoraConclusao(isoString) {
+  if (!isoString) return 'Concluída';
+  const dt = new Date(isoString);
+  const dia = String(dt.getDate()).padStart(2, '0');
+  const mes = String(dt.getMonth() + 1).padStart(2, '0');
+  const hora = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+  return `${dia}/${mes} às ${hora}:${min}`;
+}
+
+function abrirFormulario(modoEdicao = false) {
+  if (abaAtual !== 'afazeres') mudarAba('afazeres');
   painelFormularioEl.classList.remove('oculto');
   if (!modoEdicao) {
     editandoId = null;
@@ -266,24 +378,11 @@ function abrirFormulario(modoEdicao = false) {
 
 function fecharFormulario() {
   painelFormularioEl.classList.add('oculto');
-  resetarFormulario();
-}
-
-function resetarFormulario() {
   editandoId = null;
   inputTituloEl.value = '';
-  inputDataEl.value = hojeISO();
+  inputDataEl.value = hojeISO;
   selectTurnoEl.value = 'Qualquer hora';
   selectRecorrenciaEl.value = 'unica';
-  selectPontosEl.value = '1';
-  inputObservacoesEl.value = '';
-  checkRodizioEl.checked = false;
-  diasSelecionados.clear();
-  marcarChipsDias();
-  atualizarCamposRecorrencia();
-  tituloFormularioEl.textContent = 'Nova Tarefa';
-  btnSubmitTarefaEl.textContent = 'Salvar Tarefa';
-  btnCancelarEdicaoEl.classList.add('oculto');
 }
 
 function iniciarEdicaoTarefa(id) {
@@ -301,50 +400,18 @@ function iniciarEdicaoTarefa(id) {
   inputDataEl.value = tarefa.data_prevista;
   selectTurnoEl.value = tarefa.turno;
   selectRecorrenciaEl.value = tarefa.recorrencia || 'unica';
-  selectPontosEl.value = String(tarefa.pontos || 1);
-  inputObservacoesEl.value = tarefa.observacoes || '';
-  checkRodizioEl.checked = !!tarefa.rodizio;
-  diasSelecionados.clear();
-  (tarefa.dias_semana || []).forEach((d) => diasSelecionados.add(d));
-  marcarChipsDias();
-  atualizarCamposRecorrencia();
 
   abrirFormulario(true);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function atualizarCamposRecorrencia() {
-  const rec = selectRecorrenciaEl.value;
-  blocoDiasSemanaEl.classList.toggle('oculto', rec !== 'dias_semana');
-  blocoRodizioEl.classList.toggle('oculto', rec === 'unica');
-}
-
-function marcarChipsDias() {
-  document.querySelectorAll('#chips-dias-semana .chip').forEach((chip) => {
-    chip.classList.toggle('active', diasSelecionados.has(Number(chip.dataset.dia)));
-  });
-}
-
-selectRecorrenciaEl.addEventListener('change', () => {
-  if (selectRecorrenciaEl.value === 'dias_semana' && diasSelecionados.size === 0 && inputDataEl.value) {
-    diasSelecionados.add(isoParaData(inputDataEl.value).getDay());
-    marcarChipsDias();
-  }
-  atualizarCamposRecorrencia();
-});
-
-document.querySelectorAll('#chips-dias-semana .chip').forEach((chip) => {
-  chip.addEventListener('click', () => {
-    const dia = Number(chip.dataset.dia);
-    if (diasSelecionados.has(dia)) diasSelecionados.delete(dia);
-    else diasSelecionados.add(dia);
-    marcarChipsDias();
-  });
-});
-
 document.getElementById('btn-nova-tarefa').addEventListener('click', () => {
+  if (abaAtual.startsWith('mercado')) {
+    abrirModalNovaCompra(false);
+    return;
+  }
   if (painelFormularioEl.classList.contains('oculto')) {
-    resetarFormulario();
+    fecharFormulario();
     abrirFormulario(false);
   } else {
     fecharFormulario();
@@ -354,115 +421,14 @@ document.getElementById('btn-nova-tarefa').addEventListener('click', () => {
 document.getElementById('btn-fechar-form').addEventListener('click', fecharFormulario);
 btnCancelarEdicaoEl.addEventListener('click', fecharFormulario);
 
-// =========================================================
-// LEITURA DO BANCO (SELECT + JOIN + VIEW)
-// =========================================================
-async function carregarMembros() {
-  const { data, error } = await db
-    .from('membros')
-    .select('*')
-    .order('nome', { ascending: true });
-
-  if (error) throw error;
-  membros = data;
-  renderizarMembros();
-}
-
-async function carregarCategorias() {
-  const { data, error } = await db
-    .from('categorias')
-    .select('*')
-    .order('nome', { ascending: true });
-
-  if (error) throw error;
-  categorias = data;
-  renderizarCategorias();
-}
-
-async function carregarPlacarSemanal() {
-  const { data, error } = await db
-    .from('placar_semanal')
-    .select('*');
-
-  if (!error && data) {
-    placarSemanal = data;
-    renderizarPlacarSemanal();
-  }
-}
-
-async function carregarTarefas() {
-  // Pendentes vêm com as subtarefas; o histórico de concluídas vem enxuto (sem joins),
-  // e pessoa/cômodo são preenchidos aqui a partir das listas já carregadas.
-  const [resPendentes, resConcluidas] = await Promise.all([
-    db
-      .from('tarefas')
-      .select('*, subtarefas(id, titulo, feita)')
-      .eq('concluida', false)
-      .order('data_prevista', { ascending: true })
-      .order('id', { ascending: false }),
-    db
-      .from('tarefas')
-      .select('*')
-      .eq('concluida', true)
-      .order('concluida_em', { ascending: false, nullsFirst: false }),
-  ]);
-
-  if (resPendentes.error) throw resPendentes.error;
-  if (resConcluidas.error) throw resConcluidas.error;
-
-  const membroPorId = new Map(membros.map((m) => [m.id, m]));
-  const categoriaPorId = new Map(categorias.map((c) => [c.id, c]));
-
-  tarefas = [...resPendentes.data, ...resConcluidas.data].map((t) => ({
-    ...t,
-    responsavel: membroPorId.get(t.membro_id) || null,
-    quem_concluiu: membroPorId.get(t.concluida_por) || null,
-    categorias: categoriaPorId.get(t.categoria_id) || null,
-    subtarefas: (t.subtarefas || []).sort((a, b) => a.id - b.id),
-  }));
-
-  atualizarContadoresGerais();
-  renderizarFiltrosAfazeres();
-  renderizarAfazeres();
-  renderizarConcluidos();
-
-  if (abaAtual === 'estatisticas') {
-    renderizarEstatisticas();
-  }
-  renderizarSemana();
-  notificarNovasAtribuicoes();
-}
-
-async function recarregarTudo() {
-  await Promise.all([carregarMembros(), carregarCategorias()]);
-  await Promise.all([carregarTarefas(), carregarPlacarSemanal(), carregarCompras()]);
-  statusConexaoEl.textContent = 'PostgreSQL conectado';
-  statusConexaoEl.style.color = '';
-}
-
-// =========================================================
-// OPERAÇÕES CRUD NO SUPABASE
-// =========================================================
 document.getElementById('form-tarefa').addEventListener('submit', async (e) => {
   e.preventDefault();
-
   const titulo = inputTituloEl.value.trim();
   const membro_id = selectMembroEl.value ? Number(selectMembroEl.value) : null;
   const categoria_id = selectCategoriaEl.value ? Number(selectCategoriaEl.value) : null;
   const data_prevista = inputDataEl.value;
   const turno = selectTurnoEl.value;
   const recorrencia = selectRecorrenciaEl.value;
-  const pontos = Number(selectPontosEl.value) || 1;
-  const observacoes = inputObservacoesEl.value.trim() || null;
-  const rodizio = recorrencia !== 'unica' && checkRodizioEl.checked;
-  const dias_semana = recorrencia === 'dias_semana' ? [...diasSelecionados].sort() : null;
-
-  if (recorrencia === 'dias_semana' && dias_semana.length === 0) {
-    mostrarToast('Escolha pelo menos um dia da semana para a repetição.', 'erro');
-    return;
-  }
-
-  const dadosTarefa = { titulo, membro_id, categoria_id, data_prevista, turno, recorrencia, pontos, observacoes, rodizio, dias_semana };
 
   if (!membro_id) {
     mostrarToast('Cadastre uma pessoa em Configurações primeiro.', 'erro');
@@ -470,37 +436,29 @@ document.getElementById('form-tarefa').addEventListener('submit', async (e) => {
     return;
   }
 
-  const textoOriginal = btnSubmitTarefaEl.textContent;
   btnSubmitTarefaEl.disabled = true;
-  btnSubmitTarefaEl.textContent = 'Salvando...';
-
   try {
     if (editandoId !== null) {
       const { error } = await db
         .from('tarefas')
-        .update(dadosTarefa)
+        .update({ titulo, membro_id, categoria_id, data_prevista, turno, recorrencia })
         .eq('id', editandoId);
-
       if (error) throw error;
       fecharFormulario();
       mostrarToast('✏️ Tarefa atualizada!');
     } else {
       const { error } = await db
         .from('tarefas')
-        .insert([dadosTarefa]);
-
+        .insert([{ titulo, membro_id, categoria_id, data_prevista, turno, recorrencia }]);
       if (error) throw error;
       inputTituloEl.value = '';
-      inputObservacoesEl.value = '';
       mostrarToast('✅ Tarefa adicionada!');
     }
-
     await carregarTarefas();
   } catch (error) {
     mostrarToast('Erro ao salvar: ' + error.message, 'erro');
   } finally {
     btnSubmitTarefaEl.disabled = false;
-    btnSubmitTarefaEl.textContent = editandoId !== null ? textoOriginal : 'Salvar Tarefa';
   }
 });
 
@@ -509,9 +467,8 @@ async function alternarStatusTarefa(id) {
   if (!tarefa) return;
 
   const marcandoComoFeita = !tarefa.concluida;
-  // Quem concluiu = a pessoa selecionada em "Quem está usando"; se ninguém foi escolhido, o responsável
   const quemConcluiuId = marcandoComoFeita
-    ? (euId ? Number(euId) : (tarefa.membro_id || (membros[0] ? membros[0].id : null)))
+    ? (tarefa.membro_id || (membros[0] ? membros[0].id : null))
     : null;
 
   const { error } = await db
@@ -528,23 +485,17 @@ async function alternarStatusTarefa(id) {
     return;
   }
 
-  // recorrencia_gerada evita criar uma segunda repetição se a tarefa for desmarcada e marcada de novo
-  if (marcandoComoFeita && ehRecorrente(tarefa) && !tarefa.recorrencia_gerada) {
-    const proximaData = calcularProximaData(tarefa.data_prevista, tarefa.recorrencia, tarefa.dias_semana);
-    const proximoResponsavel = tarefa.rodizio ? proximoMembroRodizio(tarefa.membro_id) : tarefa.membro_id;
+  if (marcandoComoFeita && (tarefa.recorrencia === 'diaria' || tarefa.recorrencia === 'semanal')) {
+    const proximaData = calcularProximaData(tarefa.data_prevista, tarefa.recorrencia);
     const { data: novaTarefa, error: erroRec } = await db
       .from('tarefas')
       .insert([{
         titulo: tarefa.titulo,
-        membro_id: proximoResponsavel,
+        membro_id: tarefa.membro_id,
         categoria_id: tarefa.categoria_id,
         data_prevista: proximaData,
         turno: tarefa.turno,
         recorrencia: tarefa.recorrencia,
-        dias_semana: tarefa.dias_semana,
-        rodizio: tarefa.rodizio,
-        pontos: tarefa.pontos,
-        observacoes: tarefa.observacoes,
       }])
       .select()
       .single();
@@ -557,20 +508,9 @@ async function alternarStatusTarefa(id) {
       }));
       await db.from('subtarefas').insert(copiasSub);
     }
-
-    if (erroRec) {
-      mostrarToast('Concluída, mas não foi possível agendar a repetição: ' + erroRec.message, 'erro');
-    } else {
-      await db.from('tarefas').update({ recorrencia_gerada: true }).eq('id', id);
-      const proxNome = membros.find((m) => m.id === proximoResponsavel)?.nome;
-      mostrarToast(
-        tarefa.rodizio && proxNome
-          ? `🔁 Concluída! Próxima vez é de ${proxNome} (${formatarDataBR(proximaData)}).`
-          : `🔁 Concluída! Próxima repetição: ${formatarDataBR(proximaData)}.`
-      );
-    }
+    mostrarToast('🔁 Concluída! Próxima repetição agendada.');
   } else {
-    mostrarToast(marcandoComoFeita ? '🎉 Tarefa movida para Concluídos!' : '↩️ Tarefa reaberta nos Afazeres.');
+    mostrarToast(marcandoComoFeita ? '🎉 Tarefa movida para Concluídos!' : '↩️ Tarefa reaberta.');
   }
 
   await Promise.all([carregarTarefas(), carregarPlacarSemanal()]);
@@ -584,27 +524,18 @@ function abrirTrocaRapida(event, tarefaId) {
 
 async function reatribuirTarefa(tarefaId, novoMembroId) {
   trocaRapidaTarefaId = null;
-  const { error } = await db
-    .from('tarefas')
-    .update({ membro_id: novoMembroId })
-    .eq('id', tarefaId);
-
+  const { error } = await db.from('tarefas').update({ membro_id: novoMembroId }).eq('id', tarefaId);
   if (error) {
     mostrarToast('Erro ao reatribuir: ' + error.message, 'erro');
     return;
   }
-
   mostrarToast('👤 Responsável alterado!');
   await carregarTarefas();
 }
 
-// Subtarefas
 function alternarCaixaSubtarefa(tarefaId) {
-  if (caixasSubAberta.has(tarefaId)) {
-    caixasSubAberta.delete(tarefaId);
-  } else {
-    caixasSubAberta.add(tarefaId);
-  }
+  if (caixasSubAberta.has(tarefaId)) caixasSubAberta.delete(tarefaId);
+  else caixasSubAberta.add(tarefaId);
   renderizarAfazeres();
 }
 
@@ -613,7 +544,6 @@ async function adicionarSubtarefa(event, tarefaId) {
   const input = document.getElementById(`input-sub-${tarefaId}`);
   const titulo = input.value.trim();
   if (!titulo) return;
-
   input.disabled = true;
   const { error } = await db.from('subtarefas').insert([{ tarefa_id: tarefaId, titulo }]);
   if (error) {
@@ -621,7 +551,6 @@ async function adicionarSubtarefa(event, tarefaId) {
     input.disabled = false;
     return;
   }
-
   caixasSubAberta.add(tarefaId);
   await carregarTarefas();
 }
@@ -644,12 +573,7 @@ async function excluirSubtarefa(subId) {
   await carregarTarefas();
 }
 
-// Excluir tarefa e limpar concluídas
 async function excluirTarefa(id) {
-  const tarefa = tarefas.find((t) => t.id === id);
-  if (!tarefa) return;
-  if (!confirm(`Excluir a tarefa "${tarefa.titulo}"? Essa ação não pode ser desfeita.`)) return;
-
   const { error } = await db.from('tarefas').delete().eq('id', id);
   if (error) {
     mostrarToast('Erro ao excluir tarefa: ' + error.message, 'erro');
@@ -664,13 +588,12 @@ document.getElementById('btn-limpar-feitas').addEventListener('click', async () 
   const qtd = tarefas.filter((t) => t.concluida).length;
   if (qtd === 0) return;
   if (!confirm(`Apagar permanentemente todas as ${qtd} tarefa(s) concluída(s)?`)) return;
-
   const { error } = await db.from('tarefas').delete().eq('concluida', true);
   if (error) {
     mostrarToast('Erro ao limpar histórico: ' + error.message, 'erro');
     return;
   }
-  mostrarToast('🧹 Histórico de concluídos limpo.');
+  mostrarToast('🧹 Histórico limpo.');
   await Promise.all([carregarTarefas(), carregarPlacarSemanal()]);
 });
 
@@ -678,58 +601,29 @@ document.getElementById('btn-limpar-feitas').addEventListener('click', async () 
 document.getElementById('form-membro').addEventListener('submit', async (e) => {
   e.preventDefault();
   const inputNome = document.getElementById('input-nome-membro');
-  const btn = document.getElementById('btn-submit-membro');
   const nome = inputNome.value.trim();
   const cor = document.getElementById('input-cor-membro').value;
-  const inputEmail = document.getElementById('input-email-membro');
-  const email = inputEmail.value.trim().toLowerCase() || null;
   if (!nome) return;
-
-  btn.disabled = true;
-  try {
-    const { error } = await db.from('membros').insert([{ nome, cor, email }]);
-    if (error) throw error;
-    inputNome.value = '';
-    inputEmail.value = '';
-    mostrarToast(`👤 ${nome} adicionado(a) à casa!`);
-    await Promise.all([carregarMembros(), carregarPlacarSemanal()]);
-  } catch (err) {
-    mostrarToast('Erro ao adicionar pessoa: ' + err.message, 'erro');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-async function editarEmailMembro(id) {
-  const membro = membros.find((m) => m.id === id);
-  if (!membro) return;
-  const resposta = prompt(`E-mail de login de ${membro.nome} (deixe vazio para desvincular):`, membro.email || '');
-  if (resposta === null) return;
-
-  const email = resposta.trim().toLowerCase() || null;
-  const { error } = await db.from('membros').update({ email }).eq('id', id);
+  const { error } = await db.from('membros').insert([{ nome, cor }]);
   if (error) {
-    mostrarToast('Erro ao salvar e-mail: ' + error.message, 'erro');
+    mostrarToast('Erro ao adicionar pessoa: ' + error.message, 'erro');
     return;
   }
-  mostrarToast(email ? `✉️ E-mail vinculado a ${membro.nome}.` : 'E-mail desvinculado.');
-  await carregarMembros();
-}
+  inputNome.value = '';
+  mostrarToast(`👤 ${nome} adicionado(a)!`);
+  await Promise.all([carregarMembros(), carregarPlacarSemanal()]);
+});
 
 async function excluirMembro(id) {
   const membro = membros.find((m) => m.id === id);
-  if (!membro) return;
-  if (!confirm(`Remover "${membro.nome}" da casa?`)) return;
-
+  if (!membro || !confirm(`Remover "${membro.nome}" da casa?`)) return;
   const { error } = await db.from('membros').delete().eq('id', id);
   if (error) {
     mostrarToast('Erro ao remover pessoa: ' + error.message, 'erro');
     return;
   }
-
   if (filtroPessoaAfazeres === String(id)) filtroPessoaAfazeres = 'todos';
   if (filtroPessoaConcluidos === String(id)) filtroPessoaConcluidos = 'todos';
-  mostrarToast(`Pessoa removida.`);
   await recarregarTudo();
 }
 
@@ -737,46 +631,33 @@ document.getElementById('form-categoria').addEventListener('submit', async (e) =
   e.preventDefault();
   const inputIcone = document.getElementById('input-icone-categoria');
   const inputNome = document.getElementById('input-nome-categoria');
-  const btn = document.getElementById('btn-submit-categoria');
   const icone = inputIcone.value.trim() || '🏠';
   const nome = inputNome.value.trim();
   if (!nome) return;
-
-  btn.disabled = true;
-  try {
-    const { error } = await db.from('categorias').insert([{ nome, icone }]);
-    if (error) throw error;
-    inputNome.value = '';
-    mostrarToast(`${icone} Cômodo "${nome}" adicionado!`);
-    await carregarCategorias();
-    renderizarFiltrosAfazeres();
-  } catch (err) {
-    mostrarToast('Erro ao adicionar cômodo: ' + err.message, 'erro');
-  } finally {
-    btn.disabled = false;
+  const { error } = await db.from('categorias').insert([{ nome, icone }]);
+  if (error) {
+    mostrarToast('Erro ao adicionar cômodo: ' + error.message, 'erro');
+    return;
   }
+  inputNome.value = '';
+  mostrarToast(`${icone} Cômodo "${nome}" adicionado!`);
+  await carregarCategorias();
+  renderizarFiltrosAfazeres();
 });
 
 async function excluirCategoria(id) {
   const cat = categorias.find((c) => c.id === id);
-  if (!cat) return;
-  if (!confirm(`Remover o cômodo "${cat.nome}"?`)) return;
-
+  if (!cat || !confirm(`Remover o cômodo "${cat.nome}"?`)) return;
   const { error } = await db.from('categorias').delete().eq('id', id);
   if (error) {
     mostrarToast('Erro ao remover cômodo: ' + error.message, 'erro');
     return;
   }
-
   if (filtroCatAfazeres === String(id)) filtroCatAfazeres = 'todas';
   if (filtroCatConcluidos === String(id)) filtroCatConcluidos = 'todas';
-  mostrarToast('Cômodo removido.');
   await Promise.all([carregarCategorias(), carregarTarefas()]);
 }
 
-// =========================================================
-// RENDERIZAÇÃO: CONFIGURAÇÕES E CONTADORES
-// =========================================================
 function renderizarMembros() {
   selectMembroEl.innerHTML = membros.length === 0
     ? '<option value="">Cadastre uma pessoa em Configurações</option>'
@@ -788,68 +669,22 @@ function renderizarMembros() {
     membros.map((m) => `<option value="${m.id}">${escaparHTML(m.nome)}</option>`).join('');
   filtroPessoaConcEl.value = filtroPessoaConcluidos;
 
-  renderizarSeletorQuemSou();
-
   const listaConfigEl = document.getElementById('lista-membros-config');
-  if (membros.length === 0) {
-    listaConfigEl.innerHTML = '<p class="texto-suave">Nenhuma pessoa cadastrada.</p>';
-    return;
-  }
-
-  listaConfigEl.innerHTML = membros.map((m) => {
-    const inicial = escaparHTML(m.nome.trim().charAt(0).toUpperCase() || '?');
-    return `
-      <div class="item-config-row">
-        <div class="item-config-info">
-          <span class="avatar-config" style="background:${corSegura(m.cor)}">${inicial}</span>
-          <span>
-            ${escaparHTML(m.nome)}
-            <span class="item-config-email">${m.email ? '✉️ ' + escaparHTML(m.email) : 'sem e-mail vinculado'}</span>
-          </span>
-        </div>
-        <div class="item-config-botoes">
-          <button type="button" class="btn-secondary btn-mini" onclick="editarEmailMembro(${m.id})" title="Vincular e-mail de login">✉️</button>
-          <button type="button" class="btn-danger-soft" onclick="excluirMembro(${m.id})">Remover</button>
-        </div>
-      </div>
-    `;
-  }).join('');
+  listaConfigEl.innerHTML = membros.length === 0
+    ? '<p class="texto-suave">Nenhuma pessoa cadastrada.</p>'
+    : membros.map((m) => {
+        const inicial = escaparHTML(m.nome.trim().charAt(0).toUpperCase() || '?');
+        return `
+          <div class="item-config-row">
+            <div class="item-config-info">
+              <span class="avatar-config" style="background:${m.cor}">${inicial}</span>
+              <span>${escaparHTML(m.nome)}</span>
+            </div>
+            <button type="button" class="btn-danger-soft" onclick="excluirMembro(${m.id})">Remover</button>
+          </div>
+        `;
+      }).join('');
 }
-
-// =========================================================
-// "QUEM ESTÁ USANDO" (define quem aparece como autor ao concluir)
-// =========================================================
-function renderizarSeletorQuemSou() {
-  // Se algum morador tiver o mesmo e-mail do login, ele é selecionado automaticamente
-  const emailLogado = sessaoAtual?.user?.email?.toLowerCase();
-  const membroDoEmail = emailLogado
-    ? membros.find((m) => (m.email || '').toLowerCase() === emailLogado)
-    : null;
-
-  if (membroDoEmail) {
-    definirEu(String(membroDoEmail.id));
-  } else if (euId && !membros.some((m) => String(m.id) === euId)) {
-    definirEu('');
-  }
-
-  const selectEl = document.getElementById('select-quem-sou');
-  selectEl.innerHTML =
-    '<option value="">Selecione...</option>' +
-    membros.map((m) => `<option value="${m.id}">${escaparHTML(m.nome)}</option>`).join('');
-  selectEl.value = euId;
-}
-
-function definirEu(id) {
-  euId = id;
-  if (id) localStorage.setItem('quem-sou-eu', id);
-  else localStorage.removeItem('quem-sou-eu');
-}
-
-document.getElementById('select-quem-sou').addEventListener('change', (e) => {
-  definirEu(e.target.value);
-  const membro = membros.find((m) => String(m.id) === euId);
-  if (membro) mostrarToast(`👋 Olá, ${membro.nome}! Suas conclusões ficam no seu nome.`);
-});
 
 function renderizarCategorias() {
   selectCategoriaEl.innerHTML =
@@ -863,20 +698,17 @@ function renderizarCategorias() {
   filtroCatConcEl.value = filtroCatConcluidos;
 
   const listaConfigEl = document.getElementById('lista-categorias-config');
-  if (categorias.length === 0) {
-    listaConfigEl.innerHTML = '<p class="texto-suave">Nenhum cômodo cadastrado.</p>';
-    return;
-  }
-
-  listaConfigEl.innerHTML = categorias.map((c) => `
-    <div class="item-config-row">
-      <div class="item-config-info">
-        <span class="icone-comodo-box">${escaparHTML(c.icone)}</span>
-        <span>${escaparHTML(c.nome)}</span>
-      </div>
-      <button type="button" class="btn-danger-soft" onclick="excluirCategoria(${c.id})">Remover</button>
-    </div>
-  `).join('');
+  listaConfigEl.innerHTML = categorias.length === 0
+    ? '<p class="texto-suave">Nenhum cômodo cadastrado.</p>'
+    : categorias.map((c) => `
+        <div class="item-config-row">
+          <div class="item-config-info">
+            <span class="icone-comodo-box">${escaparHTML(c.icone)}</span>
+            <span>${escaparHTML(c.nome)}</span>
+          </div>
+          <button type="button" class="btn-danger-soft" onclick="excluirCategoria(${c.id})">Remover</button>
+        </div>
+      `).join('');
 }
 
 function atualizarContadoresGerais() {
@@ -887,7 +719,6 @@ function atualizarContadoresGerais() {
 
   document.getElementById('badge-qtd-afazeres').textContent = pendentes.length;
   document.getElementById('badge-qtd-concluidos').textContent = concluidas.length;
-
   document.getElementById('texto-progresso').textContent = `${concluidas.length} de ${total} concluídas`;
   document.getElementById('pct-pill').textContent = `${pct}%`;
   document.getElementById('barra-preenchimento').style.width = `${pct}%`;
@@ -899,11 +730,7 @@ function atualizarContadoresGerais() {
     chipAtrasadas.textContent = `Atrasadas (${qtdAtrasadas})`;
   } else {
     chipAtrasadas.classList.add('oculto');
-    if (filtroStatusAfazeres === 'atrasadas') {
-      filtroStatusAfazeres = 'todos';
-      document.querySelectorAll('#filtros-status-afazeres .chip').forEach((b) => b.classList.remove('active'));
-      document.querySelector('#filtros-status-afazeres .chip[data-status="todos"]').classList.add('active');
-    }
+    if (filtroStatusAfazeres === 'atrasadas') filtroStatusAfazeres = 'todos';
   }
 }
 
@@ -911,28 +738,22 @@ function renderizarPlacarSemanal() {
   const blocoEl = document.getElementById('bloco-placar');
   const listaEl = document.getElementById('lista-placar');
   const ativos = placarSemanal.filter((p) => p.total_concluidas > 0);
-
   if (ativos.length === 0) {
     blocoEl.classList.add('oculto');
     return;
   }
-
   blocoEl.classList.remove('oculto');
   listaEl.innerHTML = ativos.map((p, idx) => `
     <span class="placar-badge">
-      <span class="placar-bolinha" style="background:${corSegura(p.cor)}"></span>
-      <span>${idx === 0 ? '🥇 ' : ''}${escaparHTML(p.nome)}: <strong>${p.total_pontos ?? p.total_concluidas} pt${(p.total_pontos ?? p.total_concluidas) > 1 ? 's' : ''}</strong> <span class="texto-suave">(${p.total_concluidas} tarefa${p.total_concluidas > 1 ? 's' : ''})</span></span>
+      <span class="placar-bolinha" style="background:${p.cor}"></span>
+      <span>${idx === 0 ? '🥇 ' : ''}${escaparHTML(p.nome)}: <strong>${p.total_concluidas}</strong></span>
     </span>
   `).join('');
 }
 
-// =========================================================
-// RENDERIZAÇÃO: ABA 1 (AFAZERES PENDENTES)
-// =========================================================
 function renderizarFiltrosAfazeres() {
   const pendentes = tarefas.filter((t) => !t.concluida);
   const pessoasContainer = document.getElementById('filtros-pessoas-afazeres');
-
   let htmlPessoas = `
     <button type="button" class="pill-filtro pill-filtro-pessoa ${filtroPessoaAfazeres === 'todos' ? 'active' : ''}" onclick="selecionarPessoaAfazeres('todos')">
       <span class="avatar-inicial" style="background:#64748b">🏠</span>
@@ -940,19 +761,17 @@ function renderizarFiltrosAfazeres() {
       <span class="contador-pill">${pendentes.length}</span>
     </button>
   `;
-
   htmlPessoas += membros.map((m) => {
     const qtd = pendentes.filter((t) => String(t.membro_id) === String(m.id)).length;
     const inicial = escaparHTML(m.nome.trim().charAt(0).toUpperCase() || '?');
     return `
       <button type="button" class="pill-filtro pill-filtro-pessoa ${filtroPessoaAfazeres === String(m.id) ? 'active' : ''}" onclick="selecionarPessoaAfazeres('${m.id}')">
-        <span class="avatar-inicial" style="background:${corSegura(m.cor)}">${inicial}</span>
+        <span class="avatar-inicial" style="background:${m.cor}">${inicial}</span>
         <span>${escaparHTML(m.nome)}</span>
         <span class="contador-pill">${qtd}</span>
       </button>
     `;
   }).join('');
-
   pessoasContainer.innerHTML = htmlPessoas;
 
   const catContainer = document.getElementById('filtros-categorias-afazeres');
@@ -961,13 +780,11 @@ function renderizarFiltrosAfazeres() {
       <span>✨ Todos</span>
     </button>
   `;
-
   htmlCats += categorias.map((c) => `
     <button type="button" class="pill-filtro ${filtroCatAfazeres === String(c.id) ? 'active' : ''}" onclick="selecionarCatAfazeres('${c.id}')">
       <span>${escaparHTML(c.icone)} ${escaparHTML(c.nome)}</span>
     </button>
   `).join('');
-
   catContainer.innerHTML = htmlCats;
 }
 
@@ -983,12 +800,6 @@ function selecionarCatAfazeres(id) {
   renderizarAfazeres();
 }
 
-function formatarDataBR(dataISO) {
-  if (dataISO === hojeISO()) return 'Hoje';
-  const [ano, mes, dia] = dataISO.split('-');
-  return `${dia}/${mes}`;
-}
-
 function obterBadgeTurno(turno) {
   if (turno === 'Manhã') return '<span class="badge-info turno-manha">☀️ Manhã</span>';
   if (turno === 'Tarde') return '<span class="badge-info turno-tarde">🌤️ Tarde</span>';
@@ -1000,7 +811,7 @@ function renderizarAfazeres() {
   const container = document.getElementById('lista-afazeres');
   const pendentes = tarefas.filter((t) => {
     if (t.concluida) return false;
-    if (filtroStatusAfazeres === 'hoje' && t.data_prevista !== hojeISO()) return false;
+    if (filtroStatusAfazeres === 'hoje' && t.data_prevista !== hojeISO) return false;
     if (filtroStatusAfazeres === 'atrasadas' && !tarefaEstaAtrasada(t)) return false;
     if (filtroPessoaAfazeres !== 'todos' && String(t.membro_id) !== filtroPessoaAfazeres) return false;
     if (filtroCatAfazeres !== 'todas' && String(t.categoria_id) !== filtroCatAfazeres) return false;
@@ -1015,16 +826,16 @@ function renderizarAfazeres() {
 
   container.innerHTML = pendentes.map((t) => {
     const pessoaNome = t.responsavel ? escaparHTML(t.responsavel.nome) : 'Sem responsável';
-    const pessoaCor = corSegura(t.responsavel?.cor);
+    const pessoaCor = t.responsavel ? t.responsavel.cor : '#64748b';
     const atrasada = tarefaEstaAtrasada(t);
     const catBadge = t.categorias
       ? `<span class="badge-info">${escaparHTML(t.categorias.icone)} ${escaparHTML(t.categorias.nome)}</span>`
       : '';
-    const recBadge = ehRecorrente(t)
-      ? `<span class="badge-info badge-recorrencia">${escaparHTML(descreverRecorrencia(t))}${t.rodizio ? ' · ⚖️ Rodízio' : ''}</span>`
-      : '';
-    const pontosBadge = `<span class="badge-info badge-pontos">⭐ ${t.pontos || 1} pt${(t.pontos || 1) > 1 ? 's' : ''}</span>`;
-    const obsHTML = t.observacoes ? `<div class="tarefa-obs">📝 ${escaparHTML(t.observacoes)}</div>` : '';
+    const recBadge = t.recorrencia === 'diaria'
+      ? '<span class="badge-info badge-recorrencia">🔁 Diária</span>'
+      : t.recorrencia === 'semanal'
+        ? '<span class="badge-info badge-recorrencia">📅 Semanal</span>'
+        : '';
 
     const subs = t.subtarefas || [];
     const subsFeitas = subs.filter((s) => s.feita).length;
@@ -1036,7 +847,7 @@ function renderizarAfazeres() {
           <span class="troca-rapida-label">Passar para:</span>
           ${membros.map((m) => `
             <button type="button" class="btn-troca-opcao" onclick="reatribuirTarefa(${t.id}, ${m.id})">
-              <span class="placar-bolinha" style="background:${corSegura(m.cor)}"></span>
+              <span class="placar-bolinha" style="background:${m.cor}"></span>
               <span>${escaparHTML(m.nome)}</span>
             </button>
           `).join('')}
@@ -1076,12 +887,7 @@ function renderizarAfazeres() {
       <div class="tarefa-item ${atrasada ? 'atrasada' : ''}" style="border-left-color:${pessoaCor}">
         <div class="tarefa-principal">
           <div class="tarefa-esquerda">
-            <input
-              type="checkbox"
-              class="check-tarefa"
-              onchange="alternarStatusTarefa(${t.id})"
-              title="Concluir tarefa"
-            />
+            <input type="checkbox" class="check-tarefa" onchange="alternarStatusTarefa(${t.id})" title="Concluir tarefa" />
             <div class="tarefa-conteudo">
               <span class="tarefa-titulo">${escaparHTML(t.titulo)}</span>
               <div class="tarefa-meta">
@@ -1093,9 +899,7 @@ function renderizarAfazeres() {
                 <span class="badge-info">📅 ${formatarDataBR(t.data_prevista)}</span>
                 ${obterBadgeTurno(t.turno)}
                 ${recBadge}
-                ${pontosBadge}
               </div>
-              ${obsHTML}
             </div>
           </div>
 
@@ -1112,9 +916,6 @@ function renderizarAfazeres() {
   }).join('');
 }
 
-// =========================================================
-// RENDERIZAÇÃO: ABA 2 (CONCLUÍDOS - ATÉ 10 RECENTES + FILTROS)
-// =========================================================
 function renderizarConcluidos() {
   const container = document.getElementById('lista-concluidos');
   const infoEl = document.getElementById('info-contagem-concluidos');
@@ -1154,54 +955,42 @@ function renderizarConcluidos() {
   }
 
   if (temFiltroAtivo) {
-    infoEl.textContent = `Filtro ativo: ${filtradas.length} tarefa(s) encontrada(s) no histórico`;
+    infoEl.textContent = `Filtro ativo: ${filtradas.length} tarefa(s) encontrada(s)`;
     boxMais.classList.add('oculto');
   } else {
-    infoEl.textContent = `Mostrando ${exibidas.length} de ${todasConcluidas.length} concluída(s) (mais recentes)`;
+    infoEl.textContent = `Mostrando ${exibidas.length} de ${todasConcluidas.length} concluída(s)`;
     boxMais.classList.toggle('oculto', exibidas.length >= filtradas.length);
   }
 
-  if (exibidas.length === 0) {
-    container.innerHTML = '<p class="vazio card">Nenhuma tarefa concluída encontrada com esses filtros.</p>';
-    return;
-  }
-
-  container.innerHTML = exibidas.map((t) => {
-    const executor = t.quem_concluiu || t.responsavel;
-    const executorNome = executor ? escaparHTML(executor.nome) : 'Sem responsável';
-    const catBadge = t.categorias
-      ? `<span class="badge-info">${escaparHTML(t.categorias.icone)} ${escaparHTML(t.categorias.nome)}</span>`
-      : '';
-
-    return `
-      <div class="tarefa-item concluida">
-        <div class="tarefa-principal">
-          <div class="tarefa-esquerda">
-            <input
-              type="checkbox"
-              class="check-tarefa"
-              checked
-              onchange="alternarStatusTarefa(${t.id})"
-              title="Desmarcar e voltar para Afazeres"
-            />
-            <div class="tarefa-conteudo">
-              <span class="tarefa-titulo">${escaparHTML(t.titulo)}</span>
-              <div class="tarefa-meta">
-                <span class="badge-feito-por">✅ Feito por ${executorNome}</span>
-                ${catBadge}
-                <span class="badge-info">🕒 ${formatarDataHoraConclusao(t.concluida_em)}</span>
-                <span class="badge-info badge-pontos">⭐ ${t.pontos || 1}</span>
+  container.innerHTML = exibidas.length === 0
+    ? '<p class="vazio card">Nenhuma tarefa encontrada com esses filtros.</p>'
+    : exibidas.map((t) => {
+        const executor = t.quem_concluiu || t.responsavel;
+        const executorNome = executor ? escaparHTML(executor.nome) : 'Sem responsável';
+        const catBadge = t.categorias
+          ? `<span class="badge-info">${escaparHTML(t.categorias.icone)} ${escaparHTML(t.categorias.nome)}</span>`
+          : '';
+        return `
+          <div class="tarefa-item concluida">
+            <div class="tarefa-principal">
+              <div class="tarefa-esquerda">
+                <input type="checkbox" class="check-tarefa" checked onchange="alternarStatusTarefa(${t.id})" />
+                <div class="tarefa-conteudo">
+                  <span class="tarefa-titulo">${escaparHTML(t.titulo)}</span>
+                  <div class="tarefa-meta">
+                    <span class="badge-feito-por">✅ Feito por ${executorNome}</span>
+                    ${catBadge}
+                    <span class="badge-info">🕒 ${formatarDataHoraConclusao(t.concluida_em)}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="tarefa-acoes">
+                <button type="button" class="btn-acao btn-excluir" onclick="excluirTarefa(${t.id})">🗑️</button>
               </div>
             </div>
           </div>
-
-          <div class="tarefa-acoes">
-            <button type="button" class="btn-acao btn-excluir" onclick="excluirTarefa(${t.id})" title="Excluir do histórico">🗑️</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('');
+        `;
+      }).join('');
 }
 
 document.getElementById('btn-carregar-mais').addEventListener('click', () => {
@@ -1209,18 +998,14 @@ document.getElementById('btn-carregar-mais').addEventListener('click', () => {
   renderizarConcluidos();
 });
 
-// =========================================================
-// RENDERIZAÇÃO: ABA 3 (ESTATÍSTICAS E GRÁFICOS)
-// =========================================================
 function renderizarEstatisticas() {
   const total = tarefas.length;
   const concluidas = tarefas.filter((t) => t.concluida);
   const pendentes = tarefas.filter((t) => !t.concluida);
   const atrasadas = pendentes.filter(tarefaEstaAtrasada);
   const emDia = pendentes.filter((t) => !tarefaEstaAtrasada(t));
-  const paraHoje = pendentes.filter((t) => t.data_prevista === hojeISO());
+  const paraHoje = pendentes.filter((t) => t.data_prevista === hojeISO);
 
-  // Últimos 7 dias (datas locais)
   const ultimos7Dias = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
@@ -1240,392 +1025,274 @@ function renderizarEstatisticas() {
   const totalSemana = ultimos7Dias.reduce((acc, d) => acc + d.qtd, 0);
   const taxaPct = total === 0 ? 0 : Math.round((concluidas.length / total) * 100);
 
-  // Atualiza os 4 cartões KPI
   document.getElementById('kpi-pendentes').textContent = pendentes.length;
   document.getElementById('kpi-pendentes-sub').textContent = `${paraHoje.length} agendada(s) para hoje`;
-
   document.getElementById('kpi-concluidas').textContent = concluidas.length;
   document.getElementById('kpi-concluidas-sub').textContent = `${taxaPct}% do total registrado`;
-
   document.getElementById('kpi-atrasadas').textContent = atrasadas.length;
-  document.getElementById('kpi-atrasadas-sub').textContent =
-    atrasadas.length === 0 ? 'Tudo em dia!' : 'Precisam de atenção';
-
+  document.getElementById('kpi-atrasadas-sub').textContent = atrasadas.length === 0 ? 'Tudo em dia!' : 'Precisam de atenção';
   document.getElementById('kpi-semana').textContent = totalSemana;
-  document.getElementById('kpi-semana-sub').textContent = 'Entregues nos últimos 7 dias';
 
-  // Renderiza progresso por cômodo
-  renderizarProgressoComodos();
+  // Progresso por cômodo
+  const comodosContainer = document.getElementById('lista-progresso-comodos');
+  const grupos = categorias.map((c) => {
+    const doComodo = tarefas.filter((t) => String(t.categoria_id) === String(c.id));
+    return { nome: `${c.icone} ${c.nome}`, total: doComodo.length, feitas: doComodo.filter((t) => t.concluida).length };
+  });
+  const ativos = grupos.filter((g) => g.total > 0).sort((a, b) => b.total - a.total);
+  comodosContainer.innerHTML = ativos.length === 0
+    ? '<p class="texto-suave">Sem dados por cômodo ainda.</p>'
+    : ativos.map((g) => {
+        const pct = Math.round((g.feitas / g.total) * 100);
+        return `
+          <div class="comodo-stat-item">
+            <div class="comodo-stat-topo">
+              <span>${escaparHTML(g.nome)}</span>
+              <span class="comodo-stat-numeros">${g.feitas}/${g.total} (${pct}%)</span>
+            </div>
+            <div class="comodo-barra-fundo"><div class="comodo-barra-fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }).join('');
 
-  // Renderiza gráficos Chart.js
   if (typeof Chart === 'undefined') return;
-
   const escuro = document.body.classList.contains('dark');
   const corTexto = escuro ? '#cbd5e1' : '#475569';
   const corGrade = escuro ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
   const corBordaCard = escuro ? '#162032' : '#ffffff';
 
-  // 1. Gráfico Rosca: Status Geral
   if (chartStatus) chartStatus.destroy();
-  const ctxStatus = document.getElementById('chart-status').getContext('2d');
-  const temDadosStatus = total > 0;
-
-  chartStatus = new Chart(ctxStatus, {
+  chartStatus = new Chart(document.getElementById('chart-status').getContext('2d'), {
     type: 'doughnut',
     data: {
-      labels: temDadosStatus ? ['Concluídas', 'Em dia (A fazer)', 'Atrasadas'] : ['Sem tarefas'],
+      labels: total > 0 ? ['Concluídas', 'Em dia', 'Atrasadas'] : ['Sem tarefas'],
       datasets: [{
-        data: temDadosStatus ? [concluidas.length, emDia.length, atrasadas.length] : [1],
-        backgroundColor: temDadosStatus ? ['#10b981', '#6366f1', '#ef4444'] : ['#94a3b8'],
+        data: total > 0 ? [concluidas.length, emDia.length, atrasadas.length] : [1],
+        backgroundColor: total > 0 ? ['#10b981', '#6366f1', '#ef4444'] : ['#94a3b8'],
         borderColor: corBordaCard,
         borderWidth: 3,
-        hoverOffset: 6,
       }],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       cutout: '66%',
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { color: corTexto, usePointStyle: true, padding: 14, font: { weight: '600' } },
-        },
-        tooltip: { enabled: temDadosStatus },
-      },
+      plugins: { legend: { position: 'bottom', labels: { color: corTexto, usePointStyle: true } } },
     },
   });
 
-  // 2. Gráfico Barras Empilhadas: Divisão por Pessoa
   if (chartPessoas) chartPessoas.destroy();
-  const ctxPessoas = document.getElementById('chart-pessoas').getContext('2d');
-  const nomesPessoas = membros.map((m) => m.nome);
-  const feitasPorPessoa = membros.map((m) =>
-    concluidas.filter((t) => String(t.concluida_por || t.membro_id) === String(m.id)).length
-  );
-  const pendentesPorPessoa = membros.map((m) =>
-    pendentes.filter((t) => String(t.membro_id) === String(m.id)).length
-  );
-
-  chartPessoas = new Chart(ctxPessoas, {
+  chartPessoas = new Chart(document.getElementById('chart-pessoas').getContext('2d'), {
     type: 'bar',
     data: {
-      labels: nomesPessoas.length > 0 ? nomesPessoas : ['Sem pessoas'],
+      labels: membros.length > 0 ? membros.map((m) => m.nome) : ['Sem pessoas'],
       datasets: [
-        {
-          label: 'Concluídas',
-          data: feitasPorPessoa,
-          backgroundColor: '#10b981',
-          borderRadius: 6,
-        },
-        {
-          label: 'A fazer',
-          data: pendentesPorPessoa,
-          backgroundColor: '#6366f1',
-          borderRadius: 6,
-        },
+        { label: 'Concluídas', data: membros.map((m) => concluidas.filter((t) => String(t.concluida_por || t.membro_id) === String(m.id)).length), backgroundColor: '#10b981', borderRadius: 6 },
+        { label: 'A fazer', data: membros.map((m) => pendentes.filter((t) => String(t.membro_id) === String(m.id)).length), backgroundColor: '#6366f1', borderRadius: 6 },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
-        x: {
-          stacked: true,
-          ticks: { color: corTexto, font: { weight: '600' } },
-          grid: { display: false },
-        },
-        y: {
-          stacked: true,
-          beginAtZero: true,
-          ticks: { color: corTexto, precision: 0 },
-          grid: { color: corGrade },
-        },
+        x: { stacked: true, ticks: { color: corTexto }, grid: { display: false } },
+        y: { stacked: true, beginAtZero: true, ticks: { color: corTexto, precision: 0 }, grid: { color: corGrade } },
       },
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { color: corTexto, usePointStyle: true, padding: 14, font: { weight: '600' } },
-        },
-      },
+      plugins: { legend: { position: 'bottom', labels: { color: corTexto, usePointStyle: true } } },
     },
   });
 
-  // 3. Gráfico de Barras: Ritmo dos Últimos 7 Dias
   if (chartSemana) chartSemana.destroy();
-  const ctxSemana = document.getElementById('chart-semana').getContext('2d');
-
-  chartSemana = new Chart(ctxSemana, {
+  chartSemana = new Chart(document.getElementById('chart-semana').getContext('2d'), {
     type: 'bar',
     data: {
       labels: ultimos7Dias.map((d) => d.label),
-      datasets: [{
-        label: 'Tarefas concluídas',
-        data: ultimos7Dias.map((d) => d.qtd),
-        backgroundColor: '#8b5cf6',
-        borderRadius: 8,
-        maxBarThickness: 32,
-      }],
+      datasets: [{ label: 'Concluídas', data: ultimos7Dias.map((d) => d.qtd), backgroundColor: '#8b5cf6', borderRadius: 8, maxBarThickness: 32 }],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
-        x: {
-          ticks: { color: corTexto, font: { weight: '600' } },
-          grid: { display: false },
-        },
-        y: {
-          beginAtZero: true,
-          ticks: { color: corTexto, precision: 0 },
-          grid: { color: corGrade },
-        },
+        x: { ticks: { color: corTexto }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { color: corTexto, precision: 0 }, grid: { color: corGrade } },
       },
-      plugins: {
-        legend: { display: false },
-      },
+      plugins: { legend: { display: false } },
     },
   });
 }
 
-function renderizarProgressoComodos() {
-  const container = document.getElementById('lista-progresso-comodos');
-  const grupos = categorias.map((c) => {
-    const doComodo = tarefas.filter((t) => String(t.categoria_id) === String(c.id));
-    const feitas = doComodo.filter((t) => t.concluida).length;
-    return {
-      nome: `${c.icone} ${c.nome}`,
-      total: doComodo.length,
-      feitas,
-    };
-  });
-
-  const semComodo = tarefas.filter((t) => !t.categoria_id);
-  if (semComodo.length > 0) {
-    grupos.push({
-      nome: '📌 Sem cômodo',
-      total: semComodo.length,
-      feitas: semComodo.filter((t) => t.concluida).length,
-    });
-  }
-
-  const ativos = grupos.filter((g) => g.total > 0).sort((a, b) => b.total - a.total);
-
-  if (ativos.length === 0) {
-    container.innerHTML = '<p class="texto-suave">Cadastre tarefas associadas aos cômodos para ver o detalhamento.</p>';
-    return;
-  }
-
-  container.innerHTML = ativos.map((g) => {
-    const pct = Math.round((g.feitas / g.total) * 100);
-    return `
-      <div class="comodo-stat-item">
-        <div class="comodo-stat-topo">
-          <span>${escaparHTML(g.nome)}</span>
-          <span class="comodo-stat-numeros">${g.feitas}/${g.total} (${pct}%)</span>
-        </div>
-        <div class="comodo-barra-fundo">
-          <div class="comodo-barra-fill" style="width:${pct}%"></div>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
 // =========================================================
-// ABA SEMANA (7 DIAS EM COLUNAS, COM ARRASTAR E SOLTAR)
+// MÓDULO 2: GESTÃO DE MERCADO & COMPRAS
 // =========================================================
-function renderizarSemana() {
-  const grade = document.getElementById('grade-semana');
-  if (!grade) return;
+function obterCompraAtiva() {
+  return compras.find((c) => c.status === 'em_andamento') || null;
+}
 
-  const hoje = hojeISO();
-  const inicio = somarDias(hoje, offsetSemana * 7);
-  const pendentes = tarefas.filter((t) => !t.concluida);
+function abrirModalNovaCompra(modoEdicao = false) {
+  if (abaAtual !== 'mercado') mudarAba('mercado');
+  const painel = document.getElementById('painel-nova-compra');
+  painel.classList.remove('oculto');
 
-  document.getElementById('btn-semana-hoje').classList.toggle('active', offsetSemana === 0);
-
-  const colunas = [];
-  for (let i = 0; i < 7; i++) {
-    const iso = somarDias(inicio, i);
-    const data = isoParaData(iso);
-    const [, mes, dia] = iso.split('-');
-
-    // Na coluna de hoje entram também as tarefas atrasadas
-    const doDia = pendentes
-      .filter((t) => t.data_prevista === iso || (iso === hoje && t.data_prevista < hoje))
-      .sort((a, b) => a.data_prevista.localeCompare(b.data_prevista));
-
-    const cards = doDia.map((t) => {
-      const cor = corSegura(t.responsavel?.cor);
-      const atrasada = tarefaEstaAtrasada(t);
-      return `
-        <div class="mini-tarefa ${atrasada ? 'atrasada' : ''}" style="border-left-color:${cor}"
-             draggable="true" ondragstart="iniciarArraste(event, ${t.id})">
-          <span class="mini-tarefa-titulo" onclick="iniciarEdicaoTarefa(${t.id})" title="Editar">
-            ${atrasada ? '⚠️ ' : ''}${escaparHTML(t.titulo)}
-          </span>
-          <div class="mini-tarefa-rodape">
-            <span>${t.responsavel ? escaparHTML(t.responsavel.nome) : '—'} · ⭐${t.pontos || 1}</span>
-            <span class="mini-setas">
-              <button type="button" onclick="moverTarefaDias(${t.id}, -1)" title="Dia anterior">◀</button>
-              <button type="button" onclick="moverTarefaDias(${t.id}, 1)" title="Próximo dia">▶</button>
-            </span>
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    colunas.push(`
-      <div class="coluna-dia ${iso === hoje ? 'hoje' : ''}"
-           ondragover="permitirSoltar(event)" ondragleave="sairDaColuna(event)" ondrop="soltarNoDia(event, '${iso}')">
-        <div class="coluna-dia-topo">
-          <span>${iso === hoje ? 'Hoje' : NOMES_DIAS[data.getDay()]}</span>
-          <span>${dia}/${mes} · ${doDia.length}</span>
-        </div>
-        ${cards || '<div class="coluna-vazia">Livre ✨</div>'}
-      </div>
-    `);
+  if (modoEdicao) {
+    const ativa = obterCompraAtiva();
+    if (!ativa) return;
+    editandoCompraId = ativa.id;
+    document.getElementById('titulo-form-compra').textContent = 'Editar Orçamento / Mercado';
+    document.getElementById('input-compra-mercado').value = ativa.local_mercado;
+    document.getElementById('input-compra-data').value = ativa.data;
+    document.getElementById('input-compra-orcamento').value = ativa.orcamento_limite;
+  } else {
+    editandoCompraId = null;
+    document.getElementById('titulo-form-compra').textContent = 'Iniciar Nova Compra';
+    document.getElementById('input-compra-mercado').value = '';
+    document.getElementById('input-compra-data').value = hojeISO;
+    document.getElementById('input-compra-orcamento').value = '';
   }
-
-  grade.innerHTML = colunas.join('');
+  document.getElementById('input-compra-mercado').focus();
 }
 
-function iniciarArraste(event, tarefaId) {
-  event.dataTransfer.setData('text/plain', String(tarefaId));
-  event.dataTransfer.effectAllowed = 'move';
-}
+document.getElementById('btn-abrir-nova-compra').addEventListener('click', () => abrirModalNovaCompra(false));
+document.getElementById('btn-editar-compra-ativa').addEventListener('click', () => abrirModalNovaCompra(true));
+document.getElementById('btn-fechar-nova-compra').addEventListener('click', () => {
+  document.getElementById('painel-nova-compra').classList.add('oculto');
+});
 
-function permitirSoltar(event) {
-  event.preventDefault();
-  event.currentTarget.classList.add('arrastando-sobre');
-}
-
-function sairDaColuna(event) {
-  event.currentTarget.classList.remove('arrastando-sobre');
-}
-
-async function soltarNoDia(event, iso) {
-  event.preventDefault();
-  event.currentTarget.classList.remove('arrastando-sobre');
-  const id = Number(event.dataTransfer.getData('text/plain'));
-  if (id) await moverTarefaParaData(id, iso);
-}
-
-async function moverTarefaDias(tarefaId, dias) {
-  const tarefa = tarefas.find((t) => t.id === tarefaId);
-  if (!tarefa) return;
-  const base = tarefa.data_prevista < hojeISO() ? hojeISO() : tarefa.data_prevista;
-  await moverTarefaParaData(tarefaId, somarDias(base, dias));
-}
-
-async function moverTarefaParaData(tarefaId, iso) {
-  const tarefa = tarefas.find((t) => t.id === tarefaId);
-  if (!tarefa || tarefa.data_prevista === iso) return;
-
-  const anterior = tarefa.data_prevista;
-  tarefa.data_prevista = iso; // atualiza na tela na hora
-  renderizarSemana();
-
-  const { error } = await db.from('tarefas').update({ data_prevista: iso }).eq('id', tarefaId);
-  if (error) {
-    tarefa.data_prevista = anterior;
-    renderizarSemana();
-    mostrarToast('Erro ao mover tarefa: ' + error.message, 'erro');
-    return;
-  }
-  mostrarToast(`📅 "${tarefa.titulo}" movida para ${formatarDataBR(iso)}.`);
-  await carregarTarefas();
-}
-
-document.getElementById('btn-semana-anterior').addEventListener('click', () => { offsetSemana -= 1; renderizarSemana(); });
-document.getElementById('btn-semana-proxima').addEventListener('click', () => { offsetSemana += 1; renderizarSemana(); });
-document.getElementById('btn-semana-hoje').addEventListener('click', () => { offsetSemana = 0; renderizarSemana(); });
-
-// =========================================================
-// ABA COMPRAS (LISTA COMPARTILHADA)
-// =========================================================
-async function carregarCompras() {
-  const { data, error } = await db
-    .from('compras')
-    .select('*')
-    .order('created_at', { ascending: false });
-
-  // Não derruba o app se a tabela ainda não existir (schema.sql não executado)
-  compraErro = error ? error.message : null;
-  compras = error ? [] : data;
-  renderizarCompras();
-}
-
-function nomeMembro(id) {
-  return membros.find((m) => m.id === id)?.nome || null;
-}
-
-function renderizarCompras() {
-  const listaEl = document.getElementById('lista-compras');
-  const blocoComprados = document.getElementById('bloco-comprados');
-  const listaCompradosEl = document.getElementById('lista-comprados');
-
-  const pendentes = compras.filter((c) => !c.comprado);
-  const comprados = compras
-    .filter((c) => c.comprado)
-    .sort((a, b) => (b.comprado_em || '').localeCompare(a.comprado_em || ''))
-    .slice(0, 30);
-
-  document.getElementById('badge-qtd-compras').textContent = pendentes.length;
-
-  if (compraErro) {
-    listaEl.innerHTML = `<p class="vazio card">Não foi possível carregar a lista de compras. Rode o arquivo <code>supabase/schema.sql</code> no Supabase.<br><small>${escaparHTML(compraErro)}</small></p>`;
-    blocoComprados.classList.add('oculto');
-    return;
-  }
-
-  const linha = (c) => {
-    const quem = c.comprado ? nomeMembro(c.comprado_por) : nomeMembro(c.adicionado_por);
-    const meta = c.comprado
-      ? `Comprado${quem ? ' por ' + escaparHTML(quem) : ''} · ${formatarDataHoraConclusao(c.comprado_em)}`
-      : (quem ? `Pedido por ${escaparHTML(quem)}` : 'Adicionado à lista');
-    return `
-      <div class="item-compra ${c.comprado ? 'comprado' : ''}">
-        <input type="checkbox" class="check-tarefa" ${c.comprado ? 'checked' : ''}
-               onchange="alternarCompra(${c.id})" title="${c.comprado ? 'Voltar para a lista' : 'Marcar como comprado'}" />
-        <div class="item-compra-info">
-          <span class="item-compra-nome">${escaparHTML(c.item)}${c.quantidade ? ` <span class="texto-suave">· ${escaparHTML(c.quantidade)}</span>` : ''}</span>
-          <span class="item-compra-meta">${meta}</span>
-        </div>
-        <button type="button" class="btn-acao btn-excluir" onclick="excluirCompra(${c.id})" title="Remover">🗑️</button>
-      </div>
-    `;
-  };
-
-  listaEl.innerHTML = pendentes.length
-    ? pendentes.map(linha).join('')
-    : '<p class="vazio card">Nada para comprar no momento. 🛒</p>';
-
-  blocoComprados.classList.toggle('oculto', comprados.length === 0);
-  listaCompradosEl.innerHTML = comprados.map(linha).join('');
-}
-
-document.getElementById('form-compra').addEventListener('submit', async (e) => {
+document.getElementById('form-nova-compra').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const inputItem = document.getElementById('input-item-compra');
-  const inputQtd = document.getElementById('input-qtd-compra');
-  const btn = document.getElementById('btn-submit-compra');
-  const item = inputItem.value.trim();
-  if (!item) return;
+  const local_mercado = document.getElementById('input-compra-mercado').value.trim();
+  const data = document.getElementById('input-compra-data').value;
+  const orcamento_limite = Number(document.getElementById('input-compra-orcamento').value) || 0;
 
+  const btn = document.getElementById('btn-submit-compra');
   btn.disabled = true;
+
   try {
-    const { error } = await db.from('compras').insert([{
-      item,
-      quantidade: inputQtd.value.trim() || null,
-      adicionado_por: euId ? Number(euId) : null,
+    if (editandoCompraId) {
+      const { error } = await db
+        .from('compras')
+        .update({ local_mercado, data, orcamento_limite })
+        .eq('id', editandoCompraId);
+      if (error) throw error;
+      mostrarToast('✅ Orçamento da compra atualizado!');
+    } else {
+      const { error } = await db
+        .from('compras')
+        .insert([{ local_mercado, data, orcamento_limite, status: 'em_andamento' }]);
+      if (error) throw error;
+      mostrarToast(`🛒 Compra iniciada em ${local_mercado}!`);
+    }
+
+    document.getElementById('painel-nova-compra').classList.add('oculto');
+    editandoCompraId = null;
+    await carregarDadosMercado();
+  } catch (err) {
+    mostrarToast('Erro ao salvar compra: ' + err.message, 'erro');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Autocomplete inteligente do produto (preenche corredor, unidade e preço do mês anterior)
+function atualizarDatalistProdutos() {
+  const datalist = document.getElementById('datalist-produtos');
+  datalist.innerHTML = produtos
+    .map((p) => `<option value="${escaparHTML(p.nome)}">${p.corredor} • Ref: ${formatarMoeda(p.preco_referencia)}</option>`)
+    .join('');
+}
+
+document.getElementById('input-item-nome').addEventListener('input', (e) => {
+  const nomeDigitado = e.target.value.trim().toLowerCase();
+  const badgeRef = document.getElementById('info-preco-referencia-form');
+  const prod = produtos.find((p) => p.nome.toLowerCase() === nomeDigitado);
+
+  if (prod) {
+    document.getElementById('select-item-corredor').value = prod.corredor;
+    document.getElementById('select-item-unidade').value = prod.unidade;
+    if (Number(prod.preco_referencia) > 0) {
+      badgeRef.classList.remove('oculto');
+      badgeRef.textContent = `Último preço: ${formatarMoeda(prod.preco_referencia)}${prod.ultimo_mercado ? ` (${prod.ultimo_mercado})` : ''}`;
+      if (!document.getElementById('input-item-preco').value) {
+        document.getElementById('input-item-preco').value = prod.preco_referencia;
+      }
+    } else {
+      badgeRef.classList.add('oculto');
+    }
+  } else {
+    badgeRef.classList.add('oculto');
+  }
+});
+
+// Upload e compressão da foto da etiqueta
+document.getElementById('input-item-foto').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) {
+    fotoBase64Atual = null;
+    document.getElementById('label-foto-status').textContent = 'Anexar foto';
+    return;
+  }
+
+  try {
+    document.getElementById('label-foto-status').textContent = 'Comprimindo...';
+    fotoBase64Atual = await comprimirImagemBase64(file);
+    document.getElementById('label-foto-status').textContent = 'Foto pronta ✅';
+  } catch (err) {
+    mostrarToast('Não foi possível processar a imagem.', 'erro');
+    fotoBase64Atual = null;
+    document.getElementById('label-foto-status').textContent = 'Anexar foto';
+  }
+});
+
+// Adicionar item na compra ativa
+document.getElementById('form-item-compra').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ativa = obterCompraAtiva();
+  if (!ativa) {
+    mostrarToast('Inicie uma compra antes de adicionar itens.', 'erro');
+    return;
+  }
+
+  const nome_item = document.getElementById('input-item-nome').value.trim();
+  const quantidade = Number(document.getElementById('input-item-qtd').value) || 1;
+  const unidade = document.getElementById('select-item-unidade').value;
+  const preco_pago = Number(document.getElementById('input-item-preco').value) || 0;
+  const corredor = document.getElementById('select-item-corredor').value;
+  const comprado = document.getElementById('check-item-comprado').checked || preco_pago > 0;
+
+  const prodBase = produtos.find((p) => p.nome.toLowerCase() === nome_item.toLowerCase());
+  const produto_id = prodBase ? prodBase.id : null;
+  const preco_anterior = prodBase && Number(prodBase.preco_referencia) > 0 ? Number(prodBase.preco_referencia) : null;
+
+  const btn = document.getElementById('btn-submit-item');
+  btn.disabled = true;
+
+  try {
+    const { error } = await db.from('itens_compra').insert([{
+      compra_id: ativa.id,
+      produto_id,
+      nome_item,
+      corredor,
+      unidade,
+      quantidade,
+      preco_pago,
+      preco_anterior,
+      comprado,
+      foto_etiqueta: fotoBase64Atual,
     }]);
+
     if (error) throw error;
-    inputItem.value = '';
-    inputQtd.value = '';
-    inputItem.focus();
-    await carregarCompras();
+
+    // Reseta formulário do item
+    document.getElementById('input-item-nome').value = '';
+    document.getElementById('input-item-qtd').value = '1';
+    document.getElementById('input-item-preco').value = '';
+    document.getElementById('check-item-comprado').checked = false;
+    document.getElementById('input-item-foto').value = '';
+    document.getElementById('label-foto-status').textContent = 'Anexar foto';
+    document.getElementById('info-preco-referencia-form').classList.add('oculto');
+    fotoBase64Atual = null;
+
+    mostrarToast(`🛒 ${nome_item} adicionado!`);
+    await carregarDadosMercado();
   } catch (err) {
     mostrarToast('Erro ao adicionar item: ' + err.message, 'erro');
   } finally {
@@ -1633,178 +1300,812 @@ document.getElementById('form-compra').addEventListener('submit', async (e) => {
   }
 });
 
-async function alternarCompra(id) {
-  const compra = compras.find((c) => c.id === id);
-  if (!compra) return;
-  const comprado = !compra.comprado;
+// Importar itens recorrentes do catálogo para a compra ativa
+document.getElementById('btn-importar-recorrentes').addEventListener('click', async () => {
+  const ativa = obterCompraAtiva();
+  if (!ativa) return;
 
-  const { error } = await db.from('compras').update({
-    comprado,
-    comprado_em: comprado ? new Date().toISOString() : null,
-    comprado_por: comprado && euId ? Number(euId) : null,
-  }).eq('id', id);
+  const recorrentes = produtos.filter((p) => p.recorrente);
+  if (recorrentes.length === 0) {
+    mostrarToast('Nenhum item marcado como recorrente no Catálogo.', 'erro');
+    return;
+  }
+
+  const itensAtuais = itensCompra.filter((i) => i.compra_id === ativa.id);
+  const novos = recorrentes.filter(
+    (p) => !itensAtuais.some((i) => i.nome_item.toLowerCase() === p.nome.toLowerCase())
+  );
+
+  if (novos.length === 0) {
+    mostrarToast('Todos os itens recorrentes já estão nesta lista!');
+    return;
+  }
+
+  const payload = novos.map((p) => ({
+    compra_id: ativa.id,
+    produto_id: p.id,
+    nome_item: p.nome,
+    corredor: p.corredor,
+    unidade: p.unidade,
+    quantidade: Number(p.estoque_minimo) > 0 ? Number(p.estoque_minimo) : 1,
+    preco_pago: Number(p.preco_referencia) || 0,
+    preco_anterior: Number(p.preco_referencia) > 0 ? Number(p.preco_referencia) : null,
+    comprado: false,
+  }));
+
+  const { error } = await db.from('itens_compra').insert(payload);
+  if (error) {
+    mostrarToast('Erro ao importar recorrentes: ' + error.message, 'erro');
+    return;
+  }
+
+  mostrarToast(`🔁 ${novos.length} item(ns) recorrente(s) adicionado(s) à lista!`);
+  await carregarDadosMercado();
+});
+
+// Ações inline nos itens do carrinho (Marcar pego, alterar Qtd, alterar Preço, Excluir)
+async function alternarItemComprado(itemId, estadoAtual) {
+  const { error } = await db
+    .from('itens_compra')
+    .update({ comprado: !estadoAtual })
+    .eq('id', itemId);
 
   if (error) {
     mostrarToast('Erro ao atualizar item: ' + error.message, 'erro');
     return;
   }
-  await carregarCompras();
+  await carregarDadosMercado();
 }
 
-async function excluirCompra(id) {
-  const { error } = await db.from('compras').delete().eq('id', id);
+async function atualizarCampoItemCompra(itemId, campo, valor) {
+  const num = Number(valor);
+  if (isNaN(num) || num < 0) return;
+
+  const payload = { [campo]: num };
+  // Se digitou um preço unitário no corredor, marca automaticamente como pego no carrinho
+  if (campo === 'preco_pago' && num > 0) {
+    payload.comprado = true;
+  }
+
+  const { error } = await db
+    .from('itens_compra')
+    .update(payload)
+    .eq('id', itemId);
+
+  if (error) {
+    mostrarToast('Erro ao atualizar valor: ' + error.message, 'erro');
+    return;
+  }
+  await carregarDadosMercado();
+}
+
+async function anexarFotoItemExistente(itemId, file) {
+  if (!file) return;
+  try {
+    const base64 = await comprimirImagemBase64(file);
+    const { error } = await db
+      .from('itens_compra')
+      .update({ foto_etiqueta: base64 })
+      .eq('id', itemId);
+    if (error) throw error;
+    mostrarToast('📷 Foto da etiqueta salva!');
+    await carregarDadosMercado();
+  } catch (err) {
+    mostrarToast('Erro ao salvar foto: ' + err.message, 'erro');
+  }
+}
+
+async function excluirItemCompra(itemId) {
+  const { error } = await db.from('itens_compra').delete().eq('id', itemId);
   if (error) {
     mostrarToast('Erro ao remover item: ' + error.message, 'erro');
     return;
   }
-  await carregarCompras();
+  await carregarDadosMercado();
 }
 
-document.getElementById('btn-limpar-comprados').addEventListener('click', async () => {
-  const qtd = compras.filter((c) => c.comprado).length;
-  if (!qtd || !confirm(`Remover os ${qtd} item(ns) já comprados da lista?`)) return;
-  const { error } = await db.from('compras').delete().eq('comprado', true);
-  if (error) {
-    mostrarToast('Erro ao limpar: ' + error.message, 'erro');
+// Finalizar Compra + Atualizar Preços de Referência no Catálogo
+document.getElementById('btn-concluir-compra').addEventListener('click', async () => {
+  const ativa = obterCompraAtiva();
+  if (!ativa) return;
+
+  const itensDaCompra = itensCompra.filter((i) => i.compra_id === ativa.id);
+  const pegos = itensDaCompra.filter((i) => i.comprado);
+  const totalCarrinho = pegos.reduce((acc, i) => acc + Number(i.quantidade) * Number(i.preco_pago), 0);
+
+  if (!confirm(
+    `Finalizar compra em "${ativa.local_mercado}"?\n\n` +
+    `Itens no carrinho: ${pegos.length}\n` +
+    `Total gasto: ${formatarMoeda(totalCarrinho)}\n\n` +
+    `Os preços pagos serão salvos como referência para a compra do próximo mês.`
+  )) {
     return;
   }
-  mostrarToast('🧹 Itens comprados removidos.');
-  await carregarCompras();
-});
 
-// =========================================================
-// LEMBRETES (NOTIFICAÇÕES NO APARELHO)
-// =========================================================
-const checkLembretesEl = document.getElementById('check-lembretes');
-const inputHoraLembreteEl = document.getElementById('input-hora-lembrete');
-const infoLembretesEl = document.getElementById('info-lembretes');
+  const btn = document.getElementById('btn-concluir-compra');
+  btn.disabled = true;
 
-checkLembretesEl.checked = localStorage.getItem('lembretes-ativos') === '1';
-inputHoraLembreteEl.value = localStorage.getItem('lembrete-hora') || '08:00';
-
-function suportaNotificacoes() {
-  return 'Notification' in window;
-}
-
-function atualizarInfoLembretes() {
-  if (!suportaNotificacoes()) {
-    infoLembretesEl.textContent = 'Este navegador não suporta notificações. No iPhone, instale o app na tela inicial (Compartilhar → Adicionar à Tela de Início) para ativar.';
-    return;
-  }
-  if (Notification.permission === 'denied') {
-    infoLembretesEl.textContent = 'As notificações estão bloqueadas para este site. Libere nas configurações do navegador.';
-    return;
-  }
-  infoLembretesEl.textContent = checkLembretesEl.checked
-    ? `Todo dia a partir das ${inputHoraLembreteEl.value}, ao abrir o app (ou com ele aberto), você recebe o resumo das suas tarefas. Também avisamos quando alguém te passa uma tarefa.`
-    : 'Desativado.';
-}
-
-async function pedirPermissaoNotificacao() {
-  if (!suportaNotificacoes()) return false;
-  if (Notification.permission === 'granted') return true;
-  if (Notification.permission === 'denied') return false;
-  return (await Notification.requestPermission()) === 'granted';
-}
-
-async function exibirNotificacao(titulo, corpo, tag) {
-  if (!suportaNotificacoes() || Notification.permission !== 'granted') return;
-  const opcoes = { body: corpo, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag };
   try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) await reg.showNotification(titulo, opcoes);
-    else new Notification(titulo, opcoes);
-  } catch (e) {
-    console.warn('Falha ao notificar:', e);
-  }
-}
+    // Atualiza ou cria cada item comprado no catálogo de produtos
+    for (const item of pegos) {
+      if (Number(item.preco_pago) <= 0) continue;
 
-function montarResumoDoDia() {
-  const hoje = hojeISO();
-  const minhas = tarefas.filter((t) => !t.concluida && (!euId || String(t.membro_id) === euId));
-  const paraHoje = minhas.filter((t) => t.data_prevista === hoje);
-  const atrasadas = minhas.filter(tarefaEstaAtrasada);
-  const nome = euId ? nomeMembro(Number(euId)) : null;
-
-  if (paraHoje.length === 0 && atrasadas.length === 0) {
-    return { titulo: `☀️ Bom dia${nome ? ', ' + nome : ''}!`, corpo: 'Nenhuma tarefa para hoje. Aproveite! 🎉' };
-  }
-
-  const partes = [];
-  if (paraHoje.length) partes.push(`${paraHoje.length} para hoje: ${paraHoje.slice(0, 3).map((t) => t.titulo).join(', ')}${paraHoje.length > 3 ? '…' : ''}`);
-  if (atrasadas.length) partes.push(`⚠️ ${atrasadas.length} atrasada(s)`);
-  return { titulo: `🏠 Tarefas de hoje${nome ? ' — ' + nome : ''}`, corpo: partes.join('\n') };
-}
-
-function verificarLembreteDiario() {
-  if (!sessaoAtual || !checkLembretesEl.checked) return;
-  if (!suportaNotificacoes() || Notification.permission !== 'granted') return;
-
-  const agora = new Date();
-  const horaAtual = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
-  const hoje = hojeISO();
-  if (horaAtual < inputHoraLembreteEl.value || localStorage.getItem('lembrete-ultimo-dia') === hoje) return;
-
-  localStorage.setItem('lembrete-ultimo-dia', hoje);
-  const { titulo, corpo } = montarResumoDoDia();
-  exibirNotificacao(titulo, corpo, 'resumo-diario');
-}
-
-// Avisa quando aparece uma tarefa nova para "mim" vinda de outro aparelho (com o app em segundo plano)
-let idsConhecidos = null;
-function notificarNovasAtribuicoes() {
-  const pendentesMinhas = tarefas.filter((t) => !t.concluida && euId && String(t.membro_id) === euId);
-  const idsAtuais = new Set(pendentesMinhas.map((t) => t.id));
-
-  if (idsConhecidos && checkLembretesEl.checked && document.visibilityState === 'hidden') {
-    const novas = pendentesMinhas.filter((t) => !idsConhecidos.has(t.id));
-    if (novas.length === 1) {
-      exibirNotificacao('📌 Nova tarefa para você', `${novas[0].titulo} — ${formatarDataBR(novas[0].data_prevista)}`, `tarefa-${novas[0].id}`);
-    } else if (novas.length > 1) {
-      exibirNotificacao('📌 Novas tarefas para você', novas.map((t) => t.titulo).join(', '), 'novas-tarefas');
+      if (item.produto_id) {
+        await db
+          .from('produtos')
+          .update({
+            preco_referencia: Number(item.preco_pago),
+            ultimo_mercado: ativa.local_mercado,
+          })
+          .eq('id', item.produto_id);
+      } else {
+        const existente = produtos.find((p) => p.nome.toLowerCase() === item.nome_item.toLowerCase());
+        if (existente) {
+          await db
+            .from('produtos')
+            .update({
+              preco_referencia: Number(item.preco_pago),
+              ultimo_mercado: ativa.local_mercado,
+            })
+            .eq('id', existente.id);
+        } else {
+          await db.from('produtos').insert([{
+            nome: item.nome_item,
+            corredor: item.corredor,
+            unidade: item.unidade,
+            preco_referencia: Number(item.preco_pago),
+            ultimo_mercado: ativa.local_mercado,
+            estoque_minimo: 1,
+            recorrente: false,
+          }]);
+        }
+      }
     }
-  }
-  idsConhecidos = idsAtuais;
-}
 
-checkLembretesEl.addEventListener('change', async () => {
-  if (checkLembretesEl.checked) {
-    const permitido = await pedirPermissaoNotificacao();
-    if (!permitido) {
-      checkLembretesEl.checked = false;
-      mostrarToast('Permita as notificações no navegador para ativar os lembretes.', 'erro');
-    } else {
-      mostrarToast('🔔 Lembretes ativados!');
-    }
+    // Marca a compra como concluída
+    const { error } = await db
+      .from('compras')
+      .update({
+        status: 'concluida',
+        concluida_em: new Date().toISOString(),
+      })
+      .eq('id', ativa.id);
+
+    if (error) throw error;
+
+    mostrarToast('🎉 Compra finalizada e preços atualizados para o próximo mês!');
+    await carregarDadosMercado();
+    mudarAba('mercado-historico');
+  } catch (err) {
+    mostrarToast('Erro ao finalizar compra: ' + err.message, 'erro');
+  } finally {
+    btn.disabled = false;
   }
-  localStorage.setItem('lembretes-ativos', checkLembretesEl.checked ? '1' : '0');
-  atualizarInfoLembretes();
-  verificarLembreteDiario();
 });
 
-inputHoraLembreteEl.addEventListener('change', () => {
-  localStorage.setItem('lembrete-hora', inputHoraLembreteEl.value || '08:00');
-  localStorage.removeItem('lembrete-ultimo-dia');
-  atualizarInfoLembretes();
-});
+// Renderização do Carrinho, Orçamento e Corredores
+function renderizarModuloMercado() {
+  const ativa = obterCompraAtiva();
+  const badgeSidebar = document.getElementById('badge-qtd-carrinho');
 
-document.getElementById('btn-testar-lembrete').addEventListener('click', async () => {
-  if (!(await pedirPermissaoNotificacao())) {
-    mostrarToast('Permita as notificações no navegador para testar.', 'erro');
+  if (!ativa) {
+    badgeSidebar.textContent = '0';
+    document.getElementById('bloco-sem-compra').classList.remove('oculto');
+    document.getElementById('bloco-compra-ativa').classList.add('oculto');
     return;
   }
-  const { titulo, corpo } = montarResumoDoDia();
-  exibirNotificacao(titulo, corpo, 'teste');
+
+  document.getElementById('bloco-sem-compra').classList.add('oculto');
+  document.getElementById('bloco-compra-ativa').classList.remove('oculto');
+
+  const itensDaCompra = itensCompra.filter((i) => i.compra_id === ativa.id);
+  const pegos = itensDaCompra.filter((i) => i.comprado);
+  badgeSidebar.textContent = pegos.length;
+
+  // Regras de cálculo:
+  // Subtotal = quantidade * preco_pago
+  // Total da compra = soma dos subtotais dos itens marcados como comprados
+  // Saldo restante = orcamento_limite - total_da_compra
+  const totalCarrinho = pegos.reduce((acc, i) => acc + Number(i.quantidade) * Number(i.preco_pago), 0);
+  const totalPrevistoLista = itensDaCompra.reduce((acc, i) => acc + Number(i.quantidade) * Number(i.preco_pago), 0);
+  const limite = Number(ativa.orcamento_limite) || 0;
+  const saldo = limite - totalCarrinho;
+
+  document.getElementById('compra-ativa-mercado').textContent = ativa.local_mercado;
+  document.getElementById('compra-ativa-data').textContent = `Data: ${formatarDataCompletaBR(ativa.data)} • ${pegos.length} de ${itensDaCompra.length} itens no carrinho`;
+  document.getElementById('orcamento-limite-val').textContent = formatarMoeda(limite);
+  document.getElementById('orcamento-carrinho-val').textContent = formatarMoeda(totalCarrinho);
+  document.getElementById('orcamento-lista-total-val').textContent = `Previsto c/ lista: ${formatarMoeda(totalPrevistoLista)}`;
+
+  const saldoEl = document.getElementById('orcamento-saldo-val');
+  saldoEl.textContent = formatarMoeda(saldo);
+  saldoEl.style.color = saldo < 0 ? 'var(--danger)' : 'var(--success)';
+
+  const pct = limite > 0 ? Math.round((totalCarrinho / limite) * 100) : 0;
+  const barra = document.getElementById('orcamento-barra-fill');
+  const alertaBox = document.getElementById('alerta-orcamento-box');
+  document.getElementById('orcamento-pct-pill').textContent = `${pct}%`;
+  barra.style.width = `${Math.min(pct, 100)}%`;
+
+  if (limite > 0 && pct >= 100) {
+    barra.style.background = 'var(--danger)';
+    alertaBox.className = 'alerta-orcamento estourado';
+    alertaBox.textContent = `🚨 Orçamento ultrapassado em ${formatarMoeda(Math.abs(saldo))}!`;
+  } else if (limite > 0 && pct >= 80) {
+    barra.style.background = '#f59e0b';
+    alertaBox.className = 'alerta-orcamento atencao';
+    alertaBox.textContent = `⚠️ Atenção: você já utilizou ${pct}% do seu teto de gastos (${formatarMoeda(saldo)} restantes).`;
+  } else {
+    barra.style.background = 'linear-gradient(90deg, #10b981, #34d399)';
+    alertaBox.className = 'alerta-orcamento oculto';
+  }
+
+  // Chips de filtros por corredor
+  const corredoresPresentes = [...new Set(itensDaCompra.map((i) => i.corredor))];
+  const containerCorredores = document.getElementById('filtros-corredor-mercado');
+  containerCorredores.innerHTML =
+    `<button type="button" class="pill-filtro ${filtroCorredorMercado === 'todos' ? 'active' : ''}" onclick="selecionarCorredorMercado('todos')">✨ Todos (${itensDaCompra.length})</button>` +
+    corredoresPresentes.map((c) => {
+      const qtdC = itensDaCompra.filter((i) => i.corredor === c).length;
+      const icone = CORREDORES_ICONES[c] || '📦';
+      return `<button type="button" class="pill-filtro ${filtroCorredorMercado === c ? 'active' : ''}" onclick="selecionarCorredorMercado('${escaparHTML(c)}')">${icone} ${escaparHTML(c)} (${qtdC})</button>`;
+    }).join('');
+
+  // Filtra itens
+  const filtrados = itensDaCompra.filter((i) => {
+    if (filtroStatusMercado === 'pendentes' && i.comprado) return false;
+    if (filtroStatusMercado === 'comprados' && !i.comprado) return false;
+    if (filtroCorredorMercado !== 'todos' && i.corredor !== filtroCorredorMercado) return false;
+    if (buscaMercado && !i.nome_item.toLowerCase().includes(buscaMercado)) return false;
+    return true;
+  });
+
+  const listaContainer = document.getElementById('lista-itens-mercado');
+  if (filtrados.length === 0) {
+    listaContainer.innerHTML = '<p class="vazio card">Nenhum item na lista com esse filtro. Adicione produtos acima!</p>';
+    return;
+  }
+
+  // Agrupa por corredor
+  const gruposPorCorredor = {};
+  filtrados.forEach((item) => {
+    const corr = item.corredor || 'Outros';
+    if (!gruposPorCorredor[corr]) gruposPorCorredor[corr] = [];
+    gruposPorCorredor[corr].push(item);
+  });
+
+  listaContainer.innerHTML = Object.entries(gruposPorCorredor)
+    .map(([corredor, itensGrupo]) => {
+      const icone = CORREDORES_ICONES[corredor] || '📦';
+      const subtotalCorredor = itensGrupo.reduce(
+        (acc, it) => acc + Number(it.quantidade) * Number(it.preco_pago),
+        0
+      );
+
+      const linhasHTML = itensGrupo.map((it) => {
+        const subtotalItem = Number(it.quantidade) * Number(it.preco_pago);
+        const precoAnt = Number(it.preco_anterior) || 0;
+        const precoAtual = Number(it.preco_pago) || 0;
+
+        let badgeVariacao = '';
+        if (precoAnt > 0 && precoAtual > 0) {
+          const diffPct = Math.round(((precoAtual - precoAnt) / precoAnt) * 100);
+          if (diffPct < 0) {
+            badgeVariacao = `<span class="diff-barato">📉 ${Math.abs(diffPct)}% mais barato (era ${formatarMoeda(precoAnt)})</span>`;
+          } else if (diffPct > 0) {
+            badgeVariacao = `<span class="diff-caro">📈 +${diffPct}% mais caro (era ${formatarMoeda(precoAnt)})</span>`;
+          } else {
+            badgeVariacao = `<span class="diff-igual">Mesmo preço (${formatarMoeda(precoAnt)})</span>`;
+          }
+        } else if (precoAnt > 0) {
+          badgeVariacao = `<span class="diff-igual">Ref. mês passado: ${formatarMoeda(precoAnt)}</span>`;
+        }
+
+        const btnFotoHTML = it.foto_etiqueta
+          ? `<button type="button" class="btn-acao" onclick="abrirModalFoto('${it.foto_etiqueta}', '${escaparHTML(it.nome_item)} • ${formatarMoeda(precoAtual)}')" title="Ver foto da etiqueta">🖼️</button>`
+          : `<label class="btn-acao" title="Tirar/anexar foto da etiqueta" style="cursor:pointer;">📷<input type="file" accept="image/*" capture="environment" class="oculto" onchange="anexarFotoItemExistente(${it.id}, this.files[0])" /></label>`;
+
+        return `
+          <div class="item-mercado-row ${it.comprado ? 'pegou' : ''}">
+            <div class="item-mercado-esq">
+              <input
+                type="checkbox"
+                class="check-tarefa"
+                ${it.comprado ? 'checked' : ''}
+                onchange="alternarItemComprado(${it.id}, ${it.comprado})"
+                title="Marcar como colocado no carrinho"
+              />
+              <div class="item-mercado-info">
+                <span class="item-mercado-nome">${escaparHTML(it.nome_item)}</span>
+                <div class="item-mercado-badges">
+                  <span class="badge-info">${formatarQtd(it.quantidade)} ${escaparHTML(it.unidade)}</span>
+                  ${badgeVariacao}
+                </div>
+              </div>
+            </div>
+
+            <div class="item-mercado-controles">
+              <div class="controle-inline">
+                <label>Qtd (${escaparHTML(it.unidade)})</label>
+                <input
+                  type="number"
+                  class="input-mini"
+                  step="0.001"
+                  min="0.001"
+                  value="${it.quantidade}"
+                  onchange="atualizarCampoItemCompra(${it.id}, 'quantidade', this.value)"
+                />
+              </div>
+
+              <div class="controle-inline">
+                <label>Preço Unit. (R$)</label>
+                <input
+                  type="number"
+                  class="input-mini input-mini-preco"
+                  step="0.01"
+                  min="0"
+                  value="${it.preco_pago}"
+                  onchange="atualizarCampoItemCompra(${it.id}, 'preco_pago', this.value)"
+                />
+              </div>
+
+              <div class="item-subtotal-box">
+                <span>Subtotal</span>
+                <strong>${formatarMoeda(subtotalItem)}</strong>
+              </div>
+
+              ${btnFotoHTML}
+              <button type="button" class="btn-acao btn-excluir" onclick="excluirItemCompra(${it.id})" title="Remover">🗑️</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="corredor-grupo">
+          <div class="corredor-header">
+            <span>${icone} ${escaparHTML(corredor)}</span>
+            <span class="corredor-subtotal">${itensGrupo.length} item(ns) • ${formatarMoeda(subtotalCorredor)}</span>
+          </div>
+          <div class="corredor-itens">${linhasHTML}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function selecionarCorredorMercado(corredor) {
+  filtroCorredorMercado = corredor;
+  renderizarModuloMercado();
+}
+
+document.getElementById('input-busca-mercado').addEventListener('input', (e) => {
+  buscaMercado = e.target.value.trim().toLowerCase();
+  renderizarModuloMercado();
 });
 
-atualizarInfoLembretes();
-setInterval(verificarLembreteDiario, 60 * 1000);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') verificarLembreteDiario();
+document.querySelectorAll('#filtros-status-mercado .chip').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#filtros-status-mercado .chip').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    filtroStatusMercado = btn.dataset.status;
+    renderizarModuloMercado();
+  });
 });
 
 // =========================================================
-// EVENTOS DE FILTROS, TEMA E REALTIME
+// MÓDULO 3: HISTÓRICO DE COMPRAS & COMPARAÇÃO DE PREÇOS
+// =========================================================
+function renderizarHistoricoMercado() {
+  const concluidas = compras.filter((c) => c.status === 'concluida');
+  const mesAtualPrefixo = hojeISO.slice(0, 7); // YYYY-MM
+
+  let gastoMes = 0;
+  let gastoTotalGeral = 0;
+
+  const comprasComTotais = concluidas.map((c) => {
+    const itens = itensCompra.filter((i) => i.compra_id === c.id && i.comprado);
+    const total = itens.reduce((acc, i) => acc + Number(i.quantidade) * Number(i.preco_pago), 0);
+    gastoTotalGeral += total;
+    if (c.data && c.data.startsWith(mesAtualPrefixo)) {
+      gastoMes += total;
+    }
+    return { ...c, itens, total };
+  });
+
+  const ticketMedio = concluidas.length > 0 ? gastoTotalGeral / concluidas.length : 0;
+
+  document.getElementById('kpi-mercado-mes').textContent = formatarMoeda(gastoMes);
+  document.getElementById('kpi-mercado-compras').textContent = concluidas.length;
+  document.getElementById('kpi-mercado-ticket').textContent = formatarMoeda(ticketMedio);
+
+  // Popular select do comparador de preços com produtos já comprados
+  const nomesComprados = [...new Set(
+    itensCompra
+      .filter((i) => i.comprado && Number(i.preco_pago) > 0)
+      .map((i) => i.nome_item)
+  )].sort((a, b) => a.localeCompare(b));
+
+  const selectComp = document.getElementById('select-produto-comparacao');
+  const valorAnteriorSelect = selectComp.value;
+  selectComp.innerHTML = nomesComprados.length === 0
+    ? '<option value="">Finalize uma compra para comparar preços</option>'
+    : nomesComprados.map((n) => `<option value="${escaparHTML(n)}">${escaparHTML(n)}</option>`).join('');
+
+  if (valorAnteriorSelect && nomesComprados.includes(valorAnteriorSelect)) {
+    selectComp.value = valorAnteriorSelect;
+  }
+
+  renderizarComparacaoProduto(selectComp.value);
+
+  // Lista de compras anteriores
+  const histContainer = document.getElementById('lista-compras-historico');
+  if (comprasComTotais.length === 0) {
+    histContainer.innerHTML = '<p class="vazio">Nenhuma compra finalizada ainda.</p>';
+    return;
+  }
+
+  histContainer.innerHTML = comprasComTotais.map((c) => {
+    const expandida = comprasHistoricoExpandidas.has(c.id);
+    const diffOrcamento = Number(c.orcamento_limite) - c.total;
+
+    const detalhesHTML = expandida
+      ? `
+        <div class="compra-hist-detalhes">
+          ${c.itens.map((it) => `
+            <div class="compra-hist-linha">
+              <span>${escaparHTML(it.nome_item)} (${formatarQtd(it.quantidade)} ${escaparHTML(it.unidade)} × ${formatarMoeda(it.preco_pago)})</span>
+              <div style="display:flex;align-items:center;gap:8px;">
+                ${it.foto_etiqueta ? `<button type="button" class="btn-acao" onclick="abrirModalFoto('${it.foto_etiqueta}', '${escaparHTML(it.nome_item)}')" title="Ver foto">🖼️</button>` : ''}
+                <strong>${formatarMoeda(Number(it.quantidade) * Number(it.preco_pago))}</strong>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `
+      : '';
+
+    return `
+      <div class="compra-hist-card">
+        <div class="compra-hist-topo">
+          <div>
+            <strong>🏪 ${escaparHTML(c.local_mercado)}</strong>
+            <p class="texto-suave">📅 ${formatarDataCompletaBR(c.data)} • ${c.itens.length} itens • Orçamento: ${formatarMoeda(c.orcamento_limite)}</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="${diffOrcamento >= 0 ? 'diff-barato' : 'diff-caro'}">
+              Total: ${formatarMoeda(c.total)}
+            </span>
+            <button type="button" class="btn-secondary" onclick="alternarDetalhesCompraHist(${c.id})">
+              ${expandida ? '▲ Ocultar itens' : '▼ Ver itens'}
+            </button>
+            <button type="button" class="btn-secondary" onclick="reaproveitarCompra(${c.id})" title="Criar nova lista com estes itens">
+              🔄 Repetir lista
+            </button>
+          </div>
+        </div>
+        ${detalhesHTML}
+      </div>
+    `;
+  }).join('');
+}
+
+function alternarDetalhesCompraHist(compraId) {
+  if (comprasHistoricoExpandidas.has(compraId)) comprasHistoricoExpandidas.delete(compraId);
+  else comprasHistoricoExpandidas.add(compraId);
+  renderizarHistoricoMercado();
+}
+
+async function reaproveitarCompra(compraId) {
+  if (obterCompraAtiva()) {
+    mostrarToast('Já existe uma compra em andamento. Finalize-a antes de repetir outra lista.', 'erro');
+    mudarAba('mercado');
+    return;
+  }
+
+  const compraOrigem = compras.find((c) => c.id === compraId);
+  if (!compraOrigem) return;
+
+  const itensOrigem = itensCompra.filter((i) => i.compra_id === compraId);
+  const { data: novaCompra, error } = await db
+    .from('compras')
+    .insert([{
+      local_mercado: compraOrigem.local_mercado,
+      data: hojeISO,
+      orcamento_limite: compraOrigem.orcamento_limite,
+      status: 'em_andamento',
+    }])
+    .select()
+    .single();
+
+  if (error || !novaCompra) {
+    mostrarToast('Erro ao criar nova compra.', 'erro');
+    return;
+  }
+
+  if (itensOrigem.length > 0) {
+    const novosItens = itensOrigem.map((i) => {
+      const prodAtual = produtos.find((p) => p.nome.toLowerCase() === i.nome_item.toLowerCase());
+      const refAtual = prodAtual ? Number(prodAtual.preco_referencia) : Number(i.preco_pago);
+      return {
+        compra_id: novaCompra.id,
+        produto_id: prodAtual ? prodAtual.id : i.produto_id,
+        nome_item: i.nome_item,
+        corredor: i.corredor,
+        unidade: i.unidade,
+        quantidade: i.quantidade,
+        preco_pago: refAtual,
+        preco_anterior: refAtual > 0 ? refAtual : null,
+        comprado: false,
+      };
+    });
+    await db.from('itens_compra').insert(novosItens);
+  }
+
+  mostrarToast('🔄 Lista copiada para uma nova compra!');
+  await carregarDadosMercado();
+  mudarAba('mercado');
+}
+
+function renderizarComparacaoProduto(nomeProduto) {
+  const tabelaWrap = document.getElementById('tabela-comparacao-produto');
+  if (!nomeProduto) {
+    tabelaWrap.innerHTML = '';
+    if (chartPrecoProduto) chartPrecoProduto.destroy();
+    return;
+  }
+
+  const registros = itensCompra
+    .filter((i) => i.comprado && Number(i.preco_pago) > 0 && i.nome_item.toLowerCase() === nomeProduto.toLowerCase())
+    .map((i) => {
+      const compra = compras.find((c) => c.id === i.compra_id);
+      return {
+        data: compra ? compra.data : hojeISO,
+        mercado: compra ? compra.local_mercado : 'Mercado',
+        preco: Number(i.preco_pago),
+        qtd: Number(i.quantidade),
+        unidade: i.unidade,
+      };
+    })
+    .sort((a, b) => a.data.localeCompare(b.data));
+
+  if (registros.length === 0) {
+    tabelaWrap.innerHTML = '<p class="texto-suave">Sem registros pagos para este item.</p>';
+    return;
+  }
+
+  tabelaWrap.innerHTML = `
+    <table class="tabela-precos">
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Mercado</th>
+          <th>Qtd</th>
+          <th>Preço Unitário</th>
+          <th>Variação</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${registros.map((r, idx) => {
+          let varTexto = '—';
+          if (idx > 0) {
+            const ant = registros[idx - 1].preco;
+            const diff = Math.round(((r.preco - ant) / ant) * 100);
+            varTexto = diff < 0
+              ? `<span class="diff-barato">${diff}%</span>`
+              : diff > 0
+                ? `<span class="diff-caro">+${diff}%</span>`
+                : '0%';
+          }
+          return `
+            <tr>
+              <td>${formatarDataCompletaBR(r.data)}</td>
+              <td><strong>${escaparHTML(r.mercado)}</strong></td>
+              <td>${formatarQtd(r.qtd)} ${escaparHTML(r.unidade)}</td>
+              <td><strong>${formatarMoeda(r.preco)}</strong></td>
+              <td>${varTexto}</td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+
+  if (typeof Chart === 'undefined') return;
+  const escuro = document.body.classList.contains('dark');
+  const corTexto = escuro ? '#cbd5e1' : '#475569';
+  const corGrade = escuro ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
+
+  if (chartPrecoProduto) chartPrecoProduto.destroy();
+  chartPrecoProduto = new Chart(document.getElementById('chart-preco-produto').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: registros.map((r) => `${formatarDataBR(r.data)} (${r.mercado})`),
+      datasets: [{
+        label: `Preço Unitário (${nomeProduto})`,
+        data: registros.map((r) => r.preco),
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16, 185, 129, 0.18)',
+        fill: true,
+        tension: 0.25,
+        pointRadius: 5,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { ticks: { color: corTexto }, grid: { display: false } },
+        y: { ticks: { color: corTexto }, grid: { color: corGrade } },
+      },
+      plugins: { legend: { display: false } },
+    },
+  });
+}
+
+document.getElementById('select-produto-comparacao').addEventListener('change', (e) => {
+  renderizarComparacaoProduto(e.target.value);
+});
+
+// =========================================================
+// MÓDULO 4: CATÁLOGO BASE DE PRODUTOS
+// =========================================================
+document.getElementById('form-produto-catalogo').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = {
+    nome: document.getElementById('input-prod-nome').value.trim(),
+    corredor: document.getElementById('select-prod-corredor').value,
+    unidade: document.getElementById('select-prod-unidade').value,
+    preco_referencia: Number(document.getElementById('input-prod-preco').value) || 0,
+    estoque_minimo: Number(document.getElementById('input-prod-estoque').value) || 1,
+    ultimo_mercado: document.getElementById('input-prod-mercado').value.trim() || null,
+    recorrente: document.getElementById('check-prod-recorrente').checked,
+  };
+
+  const btn = document.getElementById('btn-submit-produto');
+  btn.disabled = true;
+
+  try {
+    if (editandoProdutoId) {
+      const { error } = await db.from('produtos').update(payload).eq('id', editandoProdutoId);
+      if (error) throw error;
+      mostrarToast('✏️ Produto atualizado no catálogo!');
+    } else {
+      const { error } = await db.from('produtos').insert([payload]);
+      if (error) throw error;
+      mostrarToast(`📦 ${payload.nome} salvo no catálogo!`);
+    }
+
+    resetarFormCatalogo();
+    await carregarDadosMercado();
+  } catch (err) {
+    mostrarToast('Erro ao salvar produto: ' + err.message, 'erro');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function iniciarEdicaoProduto(id) {
+  const prod = produtos.find((p) => p.id === id);
+  if (!prod) return;
+
+  editandoProdutoId = id;
+  document.getElementById('input-prod-nome').value = prod.nome;
+  document.getElementById('select-prod-corredor').value = prod.corredor;
+  document.getElementById('select-prod-unidade').value = prod.unidade;
+  document.getElementById('input-prod-preco').value = prod.preco_referencia;
+  document.getElementById('input-prod-estoque').value = prod.estoque_minimo;
+  document.getElementById('input-prod-mercado').value = prod.ultimo_mercado || '';
+  document.getElementById('check-prod-recorrente').checked = Boolean(prod.recorrente);
+
+  document.getElementById('btn-submit-produto').textContent = 'Atualizar Produto';
+  document.getElementById('btn-cancelar-prod').classList.remove('oculto');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function resetarFormCatalogo() {
+  editandoProdutoId = null;
+  document.getElementById('form-produto-catalogo').reset();
+  document.getElementById('input-prod-preco').value = '0';
+  document.getElementById('input-prod-estoque').value = '1';
+  document.getElementById('btn-submit-produto').textContent = 'Salvar Produto';
+  document.getElementById('btn-cancelar-prod').classList.add('oculto');
+}
+
+document.getElementById('btn-cancelar-prod').addEventListener('click', resetarFormCatalogo);
+
+async function excluirProdutoCatalogo(id) {
+  const prod = produtos.find((p) => p.id === id);
+  if (!prod || !confirm(`Remover "${prod.nome}" do catálogo base?`)) return;
+  const { error } = await db.from('produtos').delete().eq('id', id);
+  if (error) {
+    mostrarToast('Erro ao excluir produto: ' + error.message, 'erro');
+    return;
+  }
+  mostrarToast('🗑️ Produto removido do catálogo.');
+  await carregarDadosMercado();
+}
+
+async function enviarProdutoParaCompraAtiva(id) {
+  const ativa = obterCompraAtiva();
+  if (!ativa) {
+    mostrarToast('Inicie uma compra na aba Carrinho & Lista primeiro.', 'erro');
+    mudarAba('mercado');
+    return;
+  }
+
+  const prod = produtos.find((p) => p.id === id);
+  if (!prod) return;
+
+  const { error } = await db.from('itens_compra').insert([{
+    compra_id: ativa.id,
+    produto_id: prod.id,
+    nome_item: prod.nome,
+    corredor: prod.corredor,
+    unidade: prod.unidade,
+    quantidade: Number(prod.estoque_minimo) > 0 ? Number(prod.estoque_minimo) : 1,
+    preco_pago: Number(prod.preco_referencia) || 0,
+    preco_anterior: Number(prod.preco_referencia) > 0 ? Number(prod.preco_referencia) : null,
+    comprado: false,
+  }]);
+
+  if (error) {
+    mostrarToast('Erro ao adicionar na lista: ' + error.message, 'erro');
+    return;
+  }
+
+  mostrarToast(`🛒 ${prod.nome} enviado para a lista atual!`);
+  await carregarDadosMercado();
+}
+
+function renderizarCatalogoProdutos() {
+  const container = document.getElementById('lista-produtos-catalogo');
+  const filtrados = produtos.filter((p) => {
+    if (filtroCorredorCatalogo !== 'todos' && p.corredor !== filtroCorredorCatalogo) return false;
+    if (buscaCatalogo && !p.nome.toLowerCase().includes(buscaCatalogo)) return false;
+    return true;
+  });
+
+  if (filtrados.length === 0) {
+    container.innerHTML = '<p class="vazio">Nenhum produto encontrado no catálogo.</p>';
+    return;
+  }
+
+  container.innerHTML = filtrados.map((p) => {
+    const icone = CORREDORES_ICONES[p.corredor] || '📦';
+    return `
+      <div class="produto-cat-card">
+        <div>
+          <strong>${escaparHTML(p.nome)}</strong>
+          <div class="tarefa-meta">
+            <span class="badge-info">${icone} ${escaparHTML(p.corredor)}</span>
+            <span class="badge-info">Ref: <strong>${formatarMoeda(p.preco_referencia)}</strong> / ${escaparHTML(p.unidade)}</span>
+            ${p.ultimo_mercado ? `<span class="badge-info">🏪 ${escaparHTML(p.ultimo_mercado)}</span>` : ''}
+            ${p.recorrente ? '<span class="badge-info badge-recorrencia">🔁 Recorrente</span>' : ''}
+          </div>
+        </div>
+        <div class="tarefa-acoes">
+          <button type="button" class="btn-secondary" onclick="enviarProdutoParaCompraAtiva(${p.id})" title="Adicionar na compra atual">+ Lista</button>
+          <button type="button" class="btn-acao" onclick="iniciarEdicaoProduto(${p.id})" title="Editar">✏️</button>
+          <button type="button" class="btn-acao btn-excluir" onclick="excluirProdutoCatalogo(${p.id})" title="Excluir">🗑️</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+document.getElementById('input-busca-catalogo').addEventListener('input', (e) => {
+  buscaCatalogo = e.target.value.trim().toLowerCase();
+  renderizarCatalogoProdutos();
+});
+
+document.getElementById('filtro-corredor-catalogo').addEventListener('change', (e) => {
+  filtroCorredorCatalogo = e.target.value;
+  renderizarCatalogoProdutos();
+});
+
+// =========================================================
+// EVENTOS DE FILTROS DE TAREFAS, TEMA E REALTIME
 // =========================================================
 document.getElementById('input-busca-afazeres').addEventListener('input', (e) => {
   buscaAfazeres = e.target.value.trim().toLowerCase();
@@ -1835,15 +2136,15 @@ document.getElementById('filtro-pessoa-concluidos').addEventListener('change', (
   renderizarConcluidos();
 });
 
-// Tema claro / escuro
 function aplicarTema(modo) {
   const escuro = modo === 'dark';
   document.body.classList.toggle('dark', escuro);
   document.getElementById('icone-tema').textContent = escuro ? '☀️' : '🌙';
   document.getElementById('texto-tema').textContent = escuro ? 'Modo claro' : 'Modo escuro';
 
-  if (abaAtual === 'estatisticas') {
-    renderizarEstatisticas();
+  if (abaAtual === 'estatisticas') renderizarEstatisticas();
+  if (abaAtual === 'mercado-historico') {
+    renderizarComparacaoProduto(document.getElementById('select-produto-comparacao').value);
   }
 }
 
@@ -1855,172 +2156,38 @@ document.getElementById('btn-tema').addEventListener('click', () => {
   aplicarTema(novoModo);
 });
 
-// Supabase Realtime: recarrega só o necessário, agrupando eventos próximos
+// Supabase Realtime (Tarefas + Mercado)
 let timerRealtime = null;
-const tabelasAlteradas = new Set();
-
 function iniciarRealtime() {
-  if (canalRealtime) return;
-
-  const agendar = (tabela) => () => {
-    tabelasAlteradas.add(tabela);
+  const agendar = () => {
     clearTimeout(timerRealtime);
-    timerRealtime = setTimeout(processarRealtime, 300);
+    timerRealtime = setTimeout(() => {
+      recarregarTudo().catch(console.error);
+    }, 300);
   };
 
-  canalRealtime = db.channel('casa-em-ordem-realtime')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'tarefas' }, agendar('tarefas'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'subtarefas' }, agendar('subtarefas'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'membros' }, agendar('membros'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'categorias' }, agendar('categorias'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'compras' }, agendar('compras'))
+  db.channel('casa-mercado-realtime')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tarefas' }, agendar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'subtarefas' }, agendar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'membros' }, agendar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'categorias' }, agendar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'produtos' }, agendar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'compras' }, agendar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'itens_compra' }, agendar)
     .subscribe((status) => {
       document.getElementById('badge-realtime').classList.toggle('oculto', status !== 'SUBSCRIBED');
     });
 }
 
-function processarRealtime() {
-  const mudouCadastro = tabelasAlteradas.has('membros') || tabelasAlteradas.has('categorias');
-  const mudouTarefas = tabelasAlteradas.has('tarefas') || tabelasAlteradas.has('subtarefas');
-  const mudouCompras = tabelasAlteradas.has('compras');
-  tabelasAlteradas.clear();
-
-  const recargas = [];
-  if (mudouCadastro) recargas.push(recarregarTudo());
-  else {
-    if (mudouTarefas) recargas.push(carregarTarefas(), carregarPlacarSemanal());
-    if (mudouCompras) recargas.push(carregarCompras());
-  }
-  Promise.all(recargas).catch(console.error);
-}
-
-function pararRealtime() {
-  if (canalRealtime) {
-    db.removeChannel(canalRealtime);
-    canalRealtime = null;
-  }
-}
-
-// Virada do dia: se o app ficou aberto depois da meia-noite, atualiza "Hoje" e "Atrasadas"
-let diaRenderizado = hojeISO();
-function verificarViradaDoDia() {
-  const hoje = hojeISO();
-  if (hoje === diaRenderizado) return;
-  diaRenderizado = hoje;
-  if (!editandoId && painelFormularioEl.classList.contains('oculto')) inputDataEl.value = hoje;
-  if (sessaoAtual) {
-    atualizarContadoresGerais();
-    renderizarAfazeres();
-    renderizarSemana();
-    if (abaAtual === 'estatisticas') renderizarEstatisticas();
-  }
-}
-setInterval(verificarViradaDoDia, 60 * 1000);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') verificarViradaDoDia();
-});
-
-// =========================================================
-// LOGIN (LINK MÁGICO POR E-MAIL) E SESSÃO
-// =========================================================
-const telaLoginEl = document.getElementById('tela-login');
-const msgLoginEl = document.getElementById('msg-login');
-
-function mostrarMensagemLogin(texto, erro = false) {
-  msgLoginEl.textContent = texto;
-  msgLoginEl.classList.toggle('erro', erro);
-  msgLoginEl.classList.remove('oculto');
-}
-
-document.getElementById('form-login').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const email = document.getElementById('input-email-login').value.trim();
-  const btn = document.getElementById('btn-login');
-  if (!email) return;
-
-  btn.disabled = true;
-  btn.textContent = 'Enviando...';
-  try {
-    const { error } = await db.auth.signInWithOtp({
-      email,
-      options: {
-        // Só entra quem já foi convidado no painel do Supabase
-        shouldCreateUser: false,
-        emailRedirectTo: window.location.origin + window.location.pathname,
-      },
-    });
-    if (error) throw error;
-    mostrarMensagemLogin('📬 Link enviado! Abra seu e-mail neste aparelho para entrar.');
-  } catch (err) {
-    const naoCadastrado = /signups not allowed|not found|otp_disabled/i.test(err.message || '');
-    mostrarMensagemLogin(
-      naoCadastrado
-        ? 'Este e-mail não tem acesso à casa. Peça para quem administra o app te convidar.'
-        : 'Não foi possível enviar o link: ' + err.message,
-      true
-    );
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Enviar link de acesso';
-  }
-});
-
-document.getElementById('btn-sair').addEventListener('click', async () => {
-  if (!confirm('Sair da conta neste aparelho?')) return;
-  await db.auth.signOut();
-});
-
-let appIniciado = false;
-
-async function entrarNoApp(sessao) {
-  sessaoAtual = sessao;
-  telaLoginEl.classList.add('oculto');
-  appShellEl.classList.remove('oculto');
-  document.getElementById('texto-sair').textContent = `Sair (${sessao.user.email})`;
-
-  if (appIniciado) return;
-  appIniciado = true;
-
-  try {
-    await recarregarTudo();
-    iniciarRealtime();
-    verificarLembreteDiario();
-  } catch (erro) {
-    appIniciado = false;
-    statusConexaoEl.textContent = 'Erro de conexão';
-    statusConexaoEl.style.color = '#dc2626';
-    mostrarToast('Erro ao carregar dados: ' + erro.message, 'erro');
-    console.error(erro);
-  }
-}
-
-function mostrarLogin() {
-  sessaoAtual = null;
-  appIniciado = false;
-  pararRealtime();
-  tarefas = [];
-  compras = [];
-  idsConhecidos = null;
-  appShellEl.classList.add('oculto');
-  telaLoginEl.classList.remove('oculto');
-}
-
 // Inicialização
 (async function iniciar() {
-  if (!window.supabase) {
-    document.body.innerHTML = '<p style="padding:24px">Não foi possível carregar o app. Verifique sua conexão e recarregue a página.</p>';
-    return;
+  try {
+    if (!window.supabase) throw new Error('Biblioteca do Supabase não carregou.');
+    await recarregarTudo();
+    iniciarRealtime();
+  } catch (erro) {
+    statusConexaoEl.textContent = 'Erro de conexão';
+    statusConexaoEl.style.color = '#dc2626';
+    console.error(erro);
   }
-
-  // setTimeout: o Supabase recomenda não chamar o banco direto dentro deste callback
-  db.auth.onAuthStateChange((evento, sessao) => {
-    setTimeout(() => {
-      if (sessao) entrarNoApp(sessao);
-      else if (evento === 'SIGNED_OUT') mostrarLogin();
-    }, 0);
-  });
-
-  const { data } = await db.auth.getSession();
-  if (data.session) entrarNoApp(data.session);
-  else mostrarLogin();
 })();

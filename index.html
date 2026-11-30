@@ -4,36 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#4f46e5" />
-  <title>Casa em Ordem • Gerenciador de Tarefas</title>
-  <meta name="description" content="Gerenciador colaborativo de tarefas domésticas em tempo real" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Casa em Ordem" />
+  <title>Casa em Ordem • Tarefas & Mercado</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
-  <!-- Versões fixas: evita que uma atualização das bibliotecas quebre o app -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
-  <!-- Tela de Login (link mágico por e-mail) -->
-  <div id="tela-login" class="tela-login oculto">
-    <div class="card login-card">
-      <div class="brand-logo login-logo">🏠</div>
-      <h1>Casa em Ordem</h1>
-      <p class="texto-suave">Entre com o e-mail cadastrado da casa. Vamos enviar um link de acesso.</p>
-
-      <form id="form-login" class="form-login">
-        <input type="email" id="input-email-login" placeholder="seu@email.com" autocomplete="email" required />
-        <button type="submit" id="btn-login" class="btn-primary">Enviar link de acesso</button>
-      </form>
-
-      <p id="msg-login" class="msg-login oculto"></p>
-    </div>
-  </div>
-
-  <div class="app-shell oculto" id="app-shell">
+  <div class="app-shell">
     <!-- Fundo escuro no celular quando o menu lateral abre -->
     <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
 
@@ -51,21 +29,11 @@
       </div>
 
       <nav class="sidebar-nav" aria-label="Navegação principal">
+        <span class="nav-secao-label">Casa & Rotina</span>
         <button type="button" class="nav-item active" data-aba="afazeres">
           <span class="nav-icone">📋</span>
           <span class="nav-texto">Afazeres</span>
           <span id="badge-qtd-afazeres" class="nav-badge">0</span>
-        </button>
-
-        <button type="button" class="nav-item" data-aba="semana">
-          <span class="nav-icone">🗓️</span>
-          <span class="nav-texto">Semana</span>
-        </button>
-
-        <button type="button" class="nav-item" data-aba="compras">
-          <span class="nav-icone">🛒</span>
-          <span class="nav-texto">Compras</span>
-          <span id="badge-qtd-compras" class="nav-badge nav-badge-neutro">0</span>
         </button>
 
         <button type="button" class="nav-item" data-aba="concluidos">
@@ -79,6 +47,24 @@
           <span class="nav-texto">Estatísticas</span>
         </button>
 
+        <span class="nav-secao-label">Mercado & Compras</span>
+        <button type="button" class="nav-item" data-aba="mercado">
+          <span class="nav-icone">🛒</span>
+          <span class="nav-texto">Carrinho & Lista</span>
+          <span id="badge-qtd-carrinho" class="nav-badge nav-badge-verde">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-aba="mercado-historico">
+          <span class="nav-icone">🧾</span>
+          <span class="nav-texto">Histórico & Preços</span>
+        </button>
+
+        <button type="button" class="nav-item" data-aba="mercado-produtos">
+          <span class="nav-icone">📦</span>
+          <span class="nav-texto">Catálogo Produtos</span>
+        </button>
+
+        <span class="nav-secao-label">Sistema</span>
         <button type="button" class="nav-item" data-aba="configuracoes">
           <span class="nav-icone">⚙️</span>
           <span class="nav-texto">Configurações</span>
@@ -86,22 +72,12 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="campo campo-quem-sou">
-          <label for="select-quem-sou">👤 Quem está usando</label>
-          <select id="select-quem-sou">
-            <option value="">Selecione...</option>
-          </select>
-        </div>
         <div id="badge-realtime" class="realtime-pill oculto">
           <span class="ponto-verde"></span> Sincronizado ao vivo
         </div>
         <button type="button" id="btn-tema" class="btn-tema-sidebar">
           <span id="icone-tema">🌙</span>
           <span id="texto-tema">Modo escuro</span>
-        </button>
-        <button type="button" id="btn-sair" class="btn-tema-sidebar btn-sair">
-          <span>🚪</span>
-          <span id="texto-sair">Sair</span>
         </button>
       </div>
     </aside>
@@ -168,49 +144,13 @@
               </select>
             </div>
 
-            <div class="campo">
+            <div class="campo campo-full">
               <label for="select-recorrencia">Repetição automática ao concluir</label>
               <select id="select-recorrencia">
                 <option value="unica">1️⃣ Tarefa única (não repete)</option>
-                <option value="diaria">🔁 Diária</option>
-                <option value="dias_semana">📆 Em dias da semana específicos</option>
-                <option value="semanal">📅 Semanal (a cada 7 dias)</option>
-                <option value="quinzenal">🗓️ Quinzenal (a cada 14 dias)</option>
-                <option value="mensal">🌙 Mensal (mesmo dia do mês)</option>
+                <option value="diaria">🔁 Diária (cria para o dia seguinte)</option>
+                <option value="semanal">📅 Semanal (cria para daqui a 7 dias)</option>
               </select>
-            </div>
-
-            <div class="campo">
-              <label for="select-pontos">Esforço (pontos)</label>
-              <select id="select-pontos">
-                <option value="1">⭐ 1 — rápida</option>
-                <option value="2">⭐⭐ 2 — média</option>
-                <option value="3">⭐⭐⭐ 3 — trabalhosa</option>
-                <option value="5">🔥 5 — pesada</option>
-              </select>
-            </div>
-
-            <div id="bloco-dias-semana" class="campo campo-full oculto">
-              <label>Repetir nos dias</label>
-              <div id="chips-dias-semana" class="grupo-chips chips-dias">
-                <button type="button" class="chip" data-dia="1">Seg</button>
-                <button type="button" class="chip" data-dia="2">Ter</button>
-                <button type="button" class="chip" data-dia="3">Qua</button>
-                <button type="button" class="chip" data-dia="4">Qui</button>
-                <button type="button" class="chip" data-dia="5">Sex</button>
-                <button type="button" class="chip" data-dia="6">Sáb</button>
-                <button type="button" class="chip" data-dia="0">Dom</button>
-              </div>
-            </div>
-
-            <label id="bloco-rodizio" class="campo-full checkbox-linha oculto">
-              <input type="checkbox" id="check-rodizio" />
-              <span>⚖️ <strong>Rodízio:</strong> a cada repetição, a tarefa passa para a próxima pessoa da casa</span>
-            </label>
-
-            <div class="campo campo-full">
-              <label for="input-observacoes">Observações (opcional)</label>
-              <textarea id="input-observacoes" rows="2" placeholder="Ex.: usar o produto do armário de cima"></textarea>
             </div>
 
             <div class="form-acoes campo-full">
@@ -278,48 +218,7 @@
         </section>
 
         <!-- =====================================================
-             ABA: SEMANA (PRÓXIMOS 7 DIAS)
-             ===================================================== -->
-        <section id="view-semana" class="view-section oculto">
-          <div class="card card-filtros semana-topo">
-            <div>
-              <strong>Próximos 7 dias</strong>
-              <p class="texto-suave">Arraste uma tarefa para outro dia (ou use as setas ◀ ▶ no celular).</p>
-            </div>
-            <div class="grupo-chips">
-              <button type="button" id="btn-semana-anterior" class="chip">◀ Anterior</button>
-              <button type="button" id="btn-semana-hoje" class="chip active">Hoje</button>
-              <button type="button" id="btn-semana-proxima" class="chip">Próxima ▶</button>
-            </div>
-          </div>
-          <div id="grade-semana" class="grade-semana"></div>
-        </section>
-
-        <!-- =====================================================
-             ABA: LISTA DE COMPRAS
-             ===================================================== -->
-        <section id="view-compras" class="view-section oculto">
-          <div class="card">
-            <form id="form-compra" class="form-compra">
-              <input type="text" id="input-item-compra" placeholder="O que precisa comprar? Ex.: Detergente" required />
-              <input type="text" id="input-qtd-compra" placeholder="Qtd. (opcional)" class="input-qtd" />
-              <button type="submit" id="btn-submit-compra" class="btn-primary">Adicionar</button>
-            </form>
-          </div>
-
-          <div id="lista-compras" class="lista-tarefas"></div>
-
-          <div id="bloco-comprados" class="oculto">
-            <div class="compras-comprados-topo">
-              <strong>✅ Já comprados</strong>
-              <button type="button" id="btn-limpar-comprados" class="btn-danger-soft">🧹 Limpar comprados</button>
-            </div>
-            <div id="lista-comprados" class="lista-tarefas"></div>
-          </div>
-        </section>
-
-        <!-- =====================================================
-             ABA 2: CONCLUÍDOS (ÚLTIMAS 10 + FILTRO HISTÓRICO)
+             ABA 2: CONCLUÍDOS
              ===================================================== -->
         <section id="view-concluidos" class="view-section oculto">
           <div class="card card-filtros">
@@ -369,10 +268,9 @@
         </section>
 
         <!-- =====================================================
-             ABA 3: ESTATÍSTICAS E GRÁFICOS
+             ABA 3: ESTATÍSTICAS DAS TAREFAS
              ===================================================== -->
         <section id="view-estatisticas" class="view-section oculto">
-          <!-- Cartões de Indicadores (KPIs) -->
           <div class="kpi-grid">
             <div class="card kpi-card">
               <div class="kpi-topo">
@@ -411,7 +309,6 @@
             </div>
           </div>
 
-          <!-- Grade de Gráficos -->
           <div class="charts-grid">
             <div class="card chart-card">
               <div class="chart-header">
@@ -454,7 +351,348 @@
         </section>
 
         <!-- =====================================================
-             ABA 4: CONFIGURAÇÕES (PESSOAS E CÔMODOS)
+             ABA 4: MERCADO - CARRINHO, ORÇAMENTO E LISTA POR CORREDOR
+             ===================================================== -->
+        <section id="view-mercado" class="view-section oculto">
+          <!-- Formulário Criar / Editar Compra -->
+          <div id="painel-nova-compra" class="card painel-form oculto">
+            <div class="painel-form-header">
+              <h2 id="titulo-form-compra">Iniciar Nova Compra</h2>
+              <button type="button" id="btn-fechar-nova-compra" class="btn-fechar" title="Fechar">✕</button>
+            </div>
+            <form id="form-nova-compra" class="form-tarefa">
+              <div class="campo">
+                <label for="input-compra-mercado">Mercado / Local</label>
+                <input type="text" id="input-compra-mercado" placeholder="Ex.: Atacadão, Assaí, Mercado do Bairro" required />
+              </div>
+              <div class="campo">
+                <label for="input-compra-data">Data da compra</label>
+                <input type="date" id="input-compra-data" required />
+              </div>
+              <div class="campo campo-full">
+                <label for="input-compra-orcamento">Teto de gastos / Orçamento limite (R$)</label>
+                <input type="number" id="input-compra-orcamento" step="0.01" min="0" placeholder="Ex.: 650.00" required />
+              </div>
+              <div class="form-acoes campo-full">
+                <button type="submit" id="btn-submit-compra" class="btn-primary">Salvar e Abrir Lista</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Estado vazio quando não há compra ativa -->
+          <div id="bloco-sem-compra" class="card estado-vazio-mercado oculto">
+            <div class="icone-grande">🛒</div>
+            <h2>Nenhuma compra aberta no momento</h2>
+            <p class="texto-suave">Defina o mercado e o teto de gastos para montar sua lista ou registrar itens no carrinho.</p>
+            <div class="acoes-vazio-mercado">
+              <button type="button" id="btn-abrir-nova-compra" class="btn-primary btn-auto">+ Iniciar Nova Compra</button>
+            </div>
+          </div>
+
+          <!-- Painel da Compra Ativa -->
+          <div id="bloco-compra-ativa" class="view-section oculto">
+            <!-- Cartão de Orçamento em Tempo Real -->
+            <div class="card card-orcamento">
+              <div class="orcamento-topo">
+                <div>
+                  <span class="badge-mercado-ativo">🛒 Compra em andamento</span>
+                  <h2 id="compra-ativa-mercado" class="titulo-mercado-ativo">Mercado</h2>
+                  <p id="compra-ativa-data" class="texto-suave">Data</p>
+                </div>
+                <div class="acoes-topo-mercado">
+                  <button type="button" id="btn-editar-compra-ativa" class="btn-secondary" title="Editar mercado ou orçamento">✏️ Orçamento</button>
+                  <button type="button" id="btn-importar-recorrentes" class="btn-secondary" title="Importar itens recorrentes do catálogo">🔁 Recorrentes</button>
+                  <button type="button" id="btn-concluir-compra" class="btn-success-solid">✅ Finalizar Compra</button>
+                </div>
+              </div>
+
+              <div class="orcamento-metricas">
+                <div class="metrica-box">
+                  <span class="metrica-label">Orçamento Limite</span>
+                  <strong id="orcamento-limite-val" class="metrica-valor">R$ 0,00</strong>
+                </div>
+                <div class="metrica-box metrica-destaque">
+                  <span class="metrica-label">No Carrinho (Pegos)</span>
+                  <strong id="orcamento-carrinho-val" class="metrica-valor">R$ 0,00</strong>
+                  <span id="orcamento-lista-total-val" class="metrica-sub">Previsto lista: R$ 0,00</span>
+                </div>
+                <div class="metrica-box">
+                  <span class="metrica-label">Saldo Restante</span>
+                  <strong id="orcamento-saldo-val" class="metrica-valor">R$ 0,00</strong>
+                </div>
+              </div>
+
+              <div class="progresso-orcamento-wrap">
+                <div class="progresso-orcamento-labels">
+                  <span>Uso do orçamento</span>
+                  <strong id="orcamento-pct-pill">0%</strong>
+                </div>
+                <div class="barra-fundo">
+                  <div id="orcamento-barra-fill" class="barra-preenchimento"></div>
+                </div>
+              </div>
+
+              <div id="alerta-orcamento-box" class="alerta-orcamento oculto"></div>
+            </div>
+
+            <!-- Registro Rápido de Item / Carrinho -->
+            <div class="card">
+              <div class="painel-form-header">
+                <h2>➕ Adicionar Item à Lista ou Carrinho</h2>
+                <span id="info-preco-referencia-form" class="badge-ref-preco oculto"></span>
+              </div>
+
+              <form id="form-item-compra" class="form-registro-item">
+                <div class="campo campo-item-nome">
+                  <label for="input-item-nome">Produto</label>
+                  <input
+                    type="text"
+                    id="input-item-nome"
+                    list="datalist-produtos"
+                    placeholder="Digite ou escolha do catálogo..."
+                    autocomplete="off"
+                    required
+                  />
+                  <datalist id="datalist-produtos"></datalist>
+                </div>
+
+                <div class="campo">
+                  <label for="input-item-qtd">Quantidade</label>
+                  <input type="number" id="input-item-qtd" step="0.001" min="0.001" value="1" required />
+                </div>
+
+                <div class="campo">
+                  <label for="select-item-unidade">Unidade</label>
+                  <select id="select-item-unidade">
+                    <option value="un">un</option>
+                    <option value="kg">kg</option>
+                    <option value="g">g</option>
+                    <option value="L">L</option>
+                    <option value="ml">ml</option>
+                    <option value="pct">pct</option>
+                    <option value="cx">cx</option>
+                  </select>
+                </div>
+
+                <div class="campo">
+                  <label for="input-item-preco">Preço Unit. (R$)</label>
+                  <input type="number" id="input-item-preco" step="0.01" min="0" placeholder="0,00" />
+                </div>
+
+                <div class="campo">
+                  <label for="select-item-corredor">Corredor / Setor</label>
+                  <select id="select-item-corredor">
+                    <option value="Hortifruti">🥬 Hortifruti</option>
+                    <option value="Açougue">🥩 Açougue</option>
+                    <option value="Padaria & Frios">🧀 Padaria & Frios</option>
+                    <option value="Mercearia" selected>🍝 Mercearia</option>
+                    <option value="Bebidas">🥤 Bebidas</option>
+                    <option value="Limpeza">🧹 Limpeza</option>
+                    <option value="Higiene">🧴 Higiene</option>
+                    <option value="Pets">🐾 Pets</option>
+                    <option value="Outros">📦 Outros</option>
+                  </select>
+                </div>
+
+                <div class="campo campo-foto">
+                  <label for="input-item-foto">Foto da etiqueta (opcional)</label>
+                  <label for="input-item-foto" class="btn-upload-foto">
+                    <span>📷</span>
+                    <span id="label-foto-status">Anexar foto</span>
+                  </label>
+                  <input type="file" id="input-item-foto" accept="image/*" capture="environment" class="oculto" />
+                </div>
+
+                <div class="campo-acoes-item">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="check-item-comprado" />
+                    <span>Já coloquei no carrinho</span>
+                  </label>
+                  <button type="submit" id="btn-submit-item" class="btn-primary btn-auto">+ Adicionar</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Filtros da Lista por Corredor e Status -->
+            <div class="card card-filtros">
+              <div class="filtros-topo-linha">
+                <input type="search" id="input-busca-mercado" placeholder="🔍 Filtrar item na lista..." />
+                <div class="grupo-chips" id="filtros-status-mercado">
+                  <button type="button" class="chip active" data-status="todos">Todos</button>
+                  <button type="button" class="chip" data-status="pendentes">Falta pegar</button>
+                  <button type="button" class="chip" data-status="comprados">No carrinho</button>
+                </div>
+              </div>
+
+              <div class="filtro-bloco">
+                <span class="filtro-label">Corredor</span>
+                <div id="filtros-corredor-mercado" class="lista-scroll-horizontal"></div>
+              </div>
+            </div>
+
+            <!-- Lista Agrupada por Corredor -->
+            <div id="lista-itens-mercado" class="lista-corredores"></div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             ABA 5: MERCADO - HISTÓRICO & COMPARAÇÃO DE PREÇOS
+             ===================================================== -->
+        <section id="view-mercado-historico" class="view-section oculto">
+          <div class="kpi-grid kpi-grid-3">
+            <div class="card kpi-card">
+              <div class="kpi-topo">
+                <span class="kpi-titulo">Gasto no Mês Atual</span>
+                <span class="kpi-icone kpi-icone-verde">💸</span>
+              </div>
+              <strong id="kpi-mercado-mes" class="kpi-numero">R$ 0,00</strong>
+              <span class="kpi-sub">Total em compras concluídas no mês</span>
+            </div>
+
+            <div class="card kpi-card">
+              <div class="kpi-topo">
+                <span class="kpi-titulo">Compras Realizadas</span>
+                <span class="kpi-icone kpi-icone-indigo">🧾</span>
+              </div>
+              <strong id="kpi-mercado-compras" class="kpi-numero">0</strong>
+              <span class="kpi-sub">Idas ao mercado registradas</span>
+            </div>
+
+            <div class="card kpi-card">
+              <div class="kpi-topo">
+                <span class="kpi-titulo">Média por Compra</span>
+                <span class="kpi-icone kpi-icone-ambar">📊</span>
+              </div>
+              <strong id="kpi-mercado-ticket" class="kpi-numero">R$ 0,00</strong>
+              <span class="kpi-sub">Ticket médio histórico</span>
+            </div>
+          </div>
+
+          <!-- Comparador de Preços por Item / Mercado -->
+          <div class="card">
+            <div class="comparador-header">
+              <div>
+                <h2>📈 Variação de Preço por Produto e Mercado</h2>
+                <p class="texto-suave">Compare quanto você pagou em cada ida ao mercado para identificar aumentos ou promoções.</p>
+              </div>
+              <div class="campo campo-select-comparador">
+                <select id="select-produto-comparacao">
+                  <option value="">Selecione um produto...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="chart-canvas-wrapper chart-preco-wrap">
+              <canvas id="chart-preco-produto"></canvas>
+            </div>
+
+            <div id="tabela-comparacao-produto" class="tabela-comparacao-wrap"></div>
+          </div>
+
+          <!-- Lista de Compras Anteriores -->
+          <div class="card">
+            <div class="config-card-header">
+              <h2>🧾 Compras Anteriores</h2>
+              <p>Clique em uma compra para ver os itens, preços pagos e fotos das etiquetas, ou reaproveite a lista.</p>
+            </div>
+            <div id="lista-compras-historico" class="lista-tarefas"></div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             ABA 6: MERCADO - CATÁLOGO BASE DE PRODUTOS
+             ===================================================== -->
+        <section id="view-mercado-produtos" class="view-section oculto">
+          <div class="card">
+            <div class="config-card-header">
+              <h2>📦 Catálogo Base de Produtos</h2>
+              <p>Cadastre os produtos habituais da casa. Ao finalizar cada compra, o último preço pago é atualizado automaticamente aqui.</p>
+            </div>
+
+            <form id="form-produto-catalogo" class="form-catalogo">
+              <div class="campo campo-cat-nome">
+                <label for="input-prod-nome">Nome do produto</label>
+                <input type="text" id="input-prod-nome" placeholder="Ex.: Arroz Branco 5kg" required />
+              </div>
+
+              <div class="campo">
+                <label for="select-prod-corredor">Corredor</label>
+                <select id="select-prod-corredor">
+                  <option value="Hortifruti">🥬 Hortifruti</option>
+                  <option value="Açougue">🥩 Açougue</option>
+                  <option value="Padaria & Frios">🧀 Padaria & Frios</option>
+                  <option value="Mercearia" selected>🍝 Mercearia</option>
+                  <option value="Bebidas">🥤 Bebidas</option>
+                  <option value="Limpeza">🧹 Limpeza</option>
+                  <option value="Higiene">🧴 Higiene</option>
+                  <option value="Pets">🐾 Pets</option>
+                  <option value="Outros">📦 Outros</option>
+                </select>
+              </div>
+
+              <div class="campo">
+                <label for="select-prod-unidade">Unidade</label>
+                <select id="select-prod-unidade">
+                  <option value="un">un</option>
+                  <option value="kg">kg</option>
+                  <option value="g">g</option>
+                  <option value="L">L</option>
+                  <option value="ml">ml</option>
+                  <option value="pct">pct</option>
+                  <option value="cx">cx</option>
+                </select>
+              </div>
+
+              <div class="campo">
+                <label for="input-prod-preco">Preço ref. (R$)</label>
+                <input type="number" id="input-prod-preco" step="0.01" min="0" value="0" required />
+              </div>
+
+              <div class="campo">
+                <label for="input-prod-estoque">Estoque mín.</label>
+                <input type="number" id="input-prod-estoque" step="0.1" min="0" value="1" />
+              </div>
+
+              <div class="campo">
+                <label for="input-prod-mercado">Último mercado</label>
+                <input type="text" id="input-prod-mercado" placeholder="Opcional" />
+              </div>
+
+              <div class="campo-acoes-item campo-full">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="check-prod-recorrente" />
+                  <span>Item recorrente (entra todo mês)</span>
+                </label>
+                <div class="grupo-botoes-inline">
+                  <button type="button" id="btn-cancelar-prod" class="btn-secondary oculto">Cancelar</button>
+                  <button type="submit" id="btn-submit-produto" class="btn-primary btn-auto">Salvar Produto</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="filtros-topo-linha" style="margin-bottom: 14px;">
+              <input type="search" id="input-busca-catalogo" placeholder="🔍 Buscar produto no catálogo..." />
+              <select id="filtro-corredor-catalogo" style="max-width: 220px;">
+                <option value="todos">Todos os corredores</option>
+                <option value="Hortifruti">🥬 Hortifruti</option>
+                <option value="Açougue">🥩 Açougue</option>
+                <option value="Padaria & Frios">🧀 Padaria & Frios</option>
+                <option value="Mercearia">🍝 Mercearia</option>
+                <option value="Bebidas">🥤 Bebidas</option>
+                <option value="Limpeza">🧹 Limpeza</option>
+                <option value="Higiene">🧴 Higiene</option>
+                <option value="Pets">🐾 Pets</option>
+                <option value="Outros">📦 Outros</option>
+              </select>
+            </div>
+            <div id="lista-produtos-catalogo" class="lista-tarefas"></div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             ABA 7: CONFIGURAÇÕES (PESSOAS E CÔMODOS)
              ===================================================== -->
         <section id="view-configuracoes" class="view-section oculto">
           <div class="grid-configuracoes">
@@ -468,7 +706,6 @@
                 <input type="text" id="input-nome-membro" placeholder="Nome da pessoa" required />
                 <input type="color" id="input-cor-membro" value="#4f46e5" title="Escolha a cor" />
                 <button type="submit" id="btn-submit-membro" class="btn-primary">Adicionar</button>
-                <input type="email" id="input-email-membro" class="input-email-membro" placeholder="E-mail de login (opcional) — identifica a pessoa automaticamente" />
               </form>
 
               <div id="lista-membros-config" class="lista-itens-config"></div>
@@ -488,29 +725,20 @@
 
               <div id="lista-categorias-config" class="lista-itens-config"></div>
             </div>
-
-            <div class="card">
-              <div class="config-card-header">
-                <h2>🔔 Lembretes</h2>
-                <p>Receba um resumo diário das tarefas neste aparelho.</p>
-              </div>
-
-              <label class="checkbox-linha">
-                <input type="checkbox" id="check-lembretes" />
-                <span>Ativar lembrete diário</span>
-              </label>
-
-              <div class="form-config form-lembrete">
-                <label for="input-hora-lembrete" class="texto-suave">Horário</label>
-                <input type="time" id="input-hora-lembrete" value="08:00" />
-                <button type="button" id="btn-testar-lembrete" class="btn-secondary">Testar</button>
-              </div>
-
-              <p id="info-lembretes" class="texto-suave info-lembretes"></p>
-            </div>
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- Modal Lightbox para Foto da Etiqueta / Nota -->
+  <div id="modal-foto" class="modal-backdrop oculto" role="dialog" aria-modal="true">
+    <div class="modal-foto-card">
+      <div class="painel-form-header">
+        <h3 id="modal-foto-legenda">Foto da Etiqueta</h3>
+        <button type="button" id="btn-fechar-modal-foto" class="btn-fechar">✕</button>
+      </div>
+      <img id="modal-foto-img" src="" alt="Foto da etiqueta de preço" />
     </div>
   </div>
 
@@ -518,12 +746,5 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="app.js"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker não registrado:', e));
-      });
-    }
-  </script>
 </body>
 </html>
