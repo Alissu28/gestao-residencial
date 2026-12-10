@@ -2,468 +2,629 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#4f46e5" />
-  <title>Casa em Ordem • Tarefas & Mercado</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F6F5F2" />
+  <title>Casa em Ordem</title>
   <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet" />
+
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
 </head>
-<body>
-  <div class="app-shell">
-    <!-- Fundo escuro no celular quando o menu lateral abre -->
-    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
-
-    <!-- Barra Lateral Retrátil -->
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-header">
-        <div class="brand">
-          <div class="brand-logo">🏠</div>
-          <div>
-            <span class="brand-nome">Casa em Ordem</span>
-            <span id="status-conexao" class="brand-status">Conectando...</span>
-          </div>
+<body data-modulo="cockpit">
+  <!-- =====================================================
+       TELA DE LOGIN
+       ===================================================== -->
+  <div id="tela-login" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark">
+          <i data-lucide="home"></i>
         </div>
-        <button type="button" id="btn-fechar-sidebar" class="btn-sidebar-close" title="Recolher menu">✕</button>
+        <h1>Casa em Ordem</h1>
+        <p>Rotina, compras e finanças da casa, num só lugar.</p>
       </div>
 
-      <nav class="sidebar-nav" aria-label="Navegação principal">
-        <span class="nav-secao-label">Casa & Rotina</span>
-        <button type="button" class="nav-item active" data-aba="afazeres">
-          <span class="nav-icone">📋</span>
-          <span class="nav-texto">Afazeres</span>
-          <span id="badge-qtd-afazeres" class="nav-badge">0</span>
-        </button>
-
-        <button type="button" class="nav-item" data-aba="concluidos">
-          <span class="nav-icone">✅</span>
-          <span class="nav-texto">Concluídos</span>
-          <span id="badge-qtd-concluidos" class="nav-badge nav-badge-neutro">0</span>
-        </button>
-
-        <button type="button" class="nav-item" data-aba="estatisticas">
-          <span class="nav-icone">📊</span>
-          <span class="nav-texto">Estatísticas</span>
-        </button>
-
-        <span class="nav-secao-label">Mercado & Compras</span>
-        <button type="button" class="nav-item" data-aba="mercado">
-          <span class="nav-icone">🛒</span>
-          <span class="nav-texto">Carrinho & Lista</span>
-          <span id="badge-qtd-carrinho" class="nav-badge nav-badge-verde">0</span>
-        </button>
-
-        <button type="button" class="nav-item" data-aba="mercado-historico">
-          <span class="nav-icone">🧾</span>
-          <span class="nav-texto">Histórico & Preços</span>
-        </button>
-
-        <button type="button" class="nav-item" data-aba="mercado-produtos">
-          <span class="nav-icone">📦</span>
-          <span class="nav-texto">Catálogo Produtos</span>
-        </button>
-
-        <span class="nav-secao-label">Sistema</span>
-        <button type="button" class="nav-item" data-aba="configuracoes">
-          <span class="nav-icone">⚙️</span>
-          <span class="nav-texto">Configurações</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div id="badge-realtime" class="realtime-pill oculto">
-          <span class="ponto-verde"></span> Sincronizado ao vivo
+      <form id="form-login" class="form-grid" style="grid-template-columns: 1fr;">
+        <div class="campo">
+          <label for="input-login-email">E-mail</label>
+          <input
+            type="email"
+            id="input-login-email"
+            placeholder="nome@exemplo.com"
+            autocomplete="email"
+            required
+          />
         </div>
-        <button type="button" id="btn-tema" class="btn-tema-sidebar">
-          <span id="icone-tema">🌙</span>
-          <span id="texto-tema">Modo escuro</span>
+        <div class="campo">
+          <label for="input-login-senha">Senha</label>
+          <input
+            type="password"
+            id="input-login-senha"
+            placeholder="••••••••"
+            autocomplete="current-password"
+            required
+          />
+        </div>
+        <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block btn-lg">
+          <span>Entrar</span>
+          <i data-lucide="arrow-right"></i>
         </button>
+      </form>
+
+      <div id="login-feedback" class="login-feedback oculto"></div>
+
+      <p class="login-foot">Acesso restrito aos moradores cadastrados.</p>
+    </div>
+  </div>
+
+  <!-- =====================================================
+       SHELL PRINCIPAL DO APLICATIVO
+       ===================================================== -->
+  <div id="app-shell" class="app-shell oculto">
+    <!-- BARRA LATERAL (DESKTOP) -->
+    <aside class="sidebar-rail" aria-label="Navegação principal">
+      <div class="rail-top">
+        <div class="rail-brand">
+          <div class="rail-brand-mark">
+            <i data-lucide="home"></i>
+          </div>
+          <div>
+            <span class="rail-brand-title">Casa em Ordem</span>
+            <span class="rail-brand-sub">
+              <span class="live-dot" id="dot-realtime"></span>
+              <span id="status-conexao">Conectando...</span>
+            </span>
+          </div>
+        </div>
+
+        <button type="button" id="btn-desktop-quick-add" class="rail-cta-btn">
+          <i data-lucide="plus"></i>
+          <span>Novo registro</span>
+        </button>
+
+        <nav class="rail-nav">
+          <span class="rail-section-label">Menu</span>
+
+          <button type="button" class="rail-item active" data-modulo="cockpit">
+            <i data-lucide="layout-grid"></i>
+            <span class="rail-label">Início</span>
+          </button>
+
+          <button type="button" class="rail-item" data-modulo="tarefas">
+            <i data-lucide="circle-check"></i>
+            <span class="rail-label">Tarefas</span>
+            <span id="badge-rail-tarefas" class="rail-badge">0</span>
+          </button>
+
+          <button type="button" class="rail-item" data-modulo="mercado">
+            <i data-lucide="shopping-basket"></i>
+            <span class="rail-label">Mercado</span>
+            <span id="badge-rail-mercado" class="rail-badge">0</span>
+          </button>
+
+          <button type="button" class="rail-item" data-modulo="financas">
+            <i data-lucide="wallet"></i>
+            <span class="rail-label">Finanças</span>
+          </button>
+
+          <span class="rail-section-label">Conta</span>
+
+          <button type="button" class="rail-item" data-modulo="ajustes">
+            <i data-lucide="settings-2"></i>
+            <span class="rail-label">Ajustes</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="rail-footer">
+        <div class="user-chip-box">
+          <div id="user-avatar-rail" class="user-avatar-circle">M</div>
+          <div class="user-chip-info">
+            <strong id="usuario-nome-logado">Morador</strong>
+            <span id="usuario-email-logado">...</span>
+          </div>
+          <button type="button" id="btn-logout-desktop" class="icon-btn icon-btn-ghost" title="Sair da conta">
+            <i data-lucide="log-out"></i>
+          </button>
+        </div>
       </div>
     </aside>
 
-    <!-- Área Principal -->
-    <div class="main-wrapper">
-      <!-- Barra Superior -->
-      <header class="top-navbar">
-        <div class="navbar-esquerda">
-          <button type="button" id="btn-toggle-sidebar" class="btn-menu" title="Abrir ou fechar menu" aria-label="Menu">
-            ☰
-          </button>
-          <div>
-            <h1 id="titulo-pagina">Afazeres</h1>
-            <p id="subtitulo-pagina" class="subtitulo-pagina">Tarefas pendentes da casa</p>
-          </div>
+    <!-- ÁREA DE CONTEÚDO -->
+    <div class="main-stage">
+      <header class="app-topbar">
+        <div class="topbar-left">
+          <span id="topbar-eyebrow" class="topbar-eyebrow">Visão Geral</span>
+          <h1 id="topbar-title" class="topbar-title">Cockpit da Casa</h1>
         </div>
 
-        <button type="button" id="btn-nova-tarefa" class="btn-primary btn-cta-topo">
-          + Nova Tarefa
-        </button>
+        <div class="topbar-actions">
+          <button type="button" id="btn-toggle-privacidade" class="icon-btn" title="Ocultar ou mostrar valores">
+            <i data-lucide="eye" id="icone-privacidade"></i>
+          </button>
+
+          <button type="button" id="btn-toggle-tema" class="icon-btn" title="Alternar tema claro/escuro">
+            <i data-lucide="moon" id="icone-tema"></i>
+          </button>
+
+          <button type="button" id="btn-ajustes-mobile" class="icon-btn mobile-only" title="Ajustes e conta">
+            <i data-lucide="settings-2"></i>
+          </button>
+        </div>
       </header>
 
-      <main class="content-area">
-        <!-- Formulário Recolhível de Criar / Editar Tarefa -->
-        <section id="painel-formulario" class="card painel-form oculto">
-          <div class="painel-form-header">
-            <h2 id="titulo-formulario">Nova Tarefa</h2>
-            <button type="button" id="btn-fechar-form" class="btn-fechar" title="Fechar">✕</button>
-          </div>
-
-          <form id="form-tarefa" class="form-tarefa">
-            <div class="campo campo-full">
-              <label for="input-titulo">O que precisa ser feito?</label>
-              <input type="text" id="input-titulo" placeholder="Ex.: Lavar a louça do almoço" required />
-            </div>
-
-            <div class="campo">
-              <label for="select-membro">Responsável</label>
-              <select id="select-membro" required>
-                <option value="">Carregando...</option>
-              </select>
-            </div>
-
-            <div class="campo">
-              <label for="select-categoria">Cômodo</label>
-              <select id="select-categoria">
-                <option value="">Sem cômodo</option>
-              </select>
-            </div>
-
-            <div class="campo">
-              <label for="input-data">Data prevista</label>
-              <input type="date" id="input-data" required />
-            </div>
-
-            <div class="campo">
-              <label for="select-turno">Turno</label>
-              <select id="select-turno">
-                <option value="Qualquer hora">🕒 Qualquer hora</option>
-                <option value="Manhã">☀️ Manhã</option>
-                <option value="Tarde">🌤️ Tarde</option>
-                <option value="Noite">🌙 Noite</option>
-              </select>
-            </div>
-
-            <div class="campo campo-full">
-              <label for="select-recorrencia">Repetição automática ao concluir</label>
-              <select id="select-recorrencia">
-                <option value="unica">1️⃣ Tarefa única (não repete)</option>
-                <option value="diaria">🔁 Diária (cria para o dia seguinte)</option>
-                <option value="semanal">📅 Semanal (cria para daqui a 7 dias)</option>
-              </select>
-            </div>
-
-            <div class="form-acoes campo-full">
-              <button type="button" id="btn-cancelar-edicao" class="btn-secondary oculto">
-                Cancelar
-              </button>
-              <button type="submit" id="btn-submit-tarefa" class="btn-primary">
-                Salvar Tarefa
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <!-- =====================================================
-             ABA 1: AFAZERES (PENDENTES)
-             ===================================================== -->
-        <section id="view-afazeres" class="view-section">
-          <div class="card card-resumo">
-            <div class="progresso-topo">
-              <div>
-                <span class="resumo-label">Progresso geral</span>
-                <strong id="texto-progresso" class="resumo-valor">0 de 0 concluídas</strong>
+      <main class="stage-container">
+        <!-- =================================================
+             MÓDULO 0: INÍCIO
+             ================================================= -->
+        <section id="mod-cockpit" class="modulo-view">
+          <div class="cockpit-hero-grid">
+            <div class="hero-fin-card">
+              <div class="hero-fin-top">
+                <div>
+                  <span class="hero-fin-label">Saldo em contas</span>
+                  <strong id="cockpit-saldo-geral" class="hero-fin-balance valor-sensivel">R$ 0,00</strong>
+                </div>
+                <button type="button" class="btn btn-soft btn-sm" onclick="navegarModulo('financas')">
+                  Finanças
+                  <i data-lucide="arrow-up-right"></i>
+                </button>
               </div>
-              <span id="pct-pill" class="pct-pill">0%</span>
-            </div>
-            <div class="barra-fundo">
-              <div id="barra-preenchimento" class="barra-preenchimento"></div>
-            </div>
 
-            <div id="bloco-placar" class="placar-semanal oculto">
-              <span class="placar-titulo">🏆 Últimos 7 dias:</span>
-              <div id="lista-placar" class="placar-itens"></div>
-            </div>
-          </div>
-
-          <div class="card card-filtros">
-            <div class="filtros-topo-linha">
-              <input
-                type="search"
-                id="input-busca-afazeres"
-                placeholder="🔍 Buscar nos afazeres..."
-                aria-label="Buscar nos afazeres"
-              />
-              <div class="grupo-chips" id="filtros-status-afazeres">
-                <button type="button" class="chip active" data-status="todos">Todos</button>
-                <button type="button" class="chip chip-alerta oculto" data-status="atrasadas" id="chip-atrasadas">Atrasadas</button>
-                <button type="button" class="chip" data-status="hoje">Hoje</button>
+              <div class="hero-fin-flows">
+                <div class="flow-mini-box">
+                  <div class="flow-icon up"><i data-lucide="arrow-down-left"></i></div>
+                  <div>
+                    <small>Entradas no mês</small>
+                    <strong id="cockpit-receitas-mes" class="mono valor-sensivel">R$ 0,00</strong>
+                  </div>
+                </div>
+                <div class="flow-mini-box">
+                  <div class="flow-icon down"><i data-lucide="arrow-up-right"></i></div>
+                  <div>
+                    <small>Saídas no mês</small>
+                    <strong id="cockpit-despesas-mes" class="mono valor-sensivel">R$ 0,00</strong>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="filtro-bloco">
-              <span class="filtro-label">Por pessoa</span>
-              <div id="filtros-pessoas-afazeres" class="lista-scroll-horizontal"></div>
-            </div>
+            <div class="card hero-tasks-card">
+              <div class="card-header-row" style="margin-bottom: 0;">
+                <div>
+                  <h2 class="card-title">Ritmo da casa</h2>
+                  <p id="cockpit-tarefas-resumo" class="card-subtitle">0 pendentes • 0 atrasadas</p>
+                </div>
+                <button type="button" class="btn btn-soft btn-sm" onclick="navegarModulo('tarefas')">
+                  Tarefas
+                  <i data-lucide="arrow-up-right"></i>
+                </button>
+              </div>
 
-            <div class="filtro-bloco">
-              <span class="filtro-label">Por cômodo</span>
-              <div id="filtros-categorias-afazeres" class="lista-scroll-horizontal"></div>
+              <div class="ring-row">
+                <div class="ring-svg-wrap">
+                  <svg viewBox="0 0 84 84">
+                    <circle class="ring-bg" cx="42" cy="42" r="34"></circle>
+                    <circle id="cockpit-ring-fill" class="ring-fill" cx="42" cy="42" r="34" stroke-dasharray="213.6" stroke-dashoffset="213.6"></circle>
+                  </svg>
+                  <div id="cockpit-ring-pct" class="ring-center-text mono">0%</div>
+                </div>
+                <div id="cockpit-placar-mini" class="placar-strip"></div>
+              </div>
             </div>
           </div>
 
-          <div id="lista-afazeres" class="lista-tarefas">
-            <p class="vazio card">Carregando afazeres...</p>
+          <div class="cockpit-pillars-grid">
+            <div class="card">
+              <div class="card-header-row">
+                <h3 class="card-title"><i data-lucide="clock-3"></i> Próximas tarefas</h3>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="abrirSheetTarefa()">
+                  <i data-lucide="plus"></i> Nova
+                </button>
+              </div>
+              <div id="cockpit-lista-tarefas" class="mini-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3 class="card-title"><i data-lucide="shopping-basket"></i> Mercado</h3>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="navegarModulo('mercado')">Abrir</button>
+              </div>
+              <div id="cockpit-resumo-mercado" class="mini-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3 class="card-title"><i data-lucide="calendar-clock"></i> A pagar</h3>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="abrirSheetLancamento('despesa')">
+                  <i data-lucide="plus"></i> Lançar
+                </button>
+              </div>
+              <div id="cockpit-contas-pendentes" class="mini-list"></div>
+            </div>
           </div>
         </section>
 
-        <!-- =====================================================
-             ABA 2: CONCLUÍDOS
-             ===================================================== -->
-        <section id="view-concluidos" class="view-section oculto">
-          <div class="card card-filtros">
-            <div class="concluidos-header-info">
-              <div>
-                <strong>Histórico de Tarefas Concluídas</strong>
-                <p id="info-contagem-concluidos" class="texto-suave">Mostrando as 10 mais recentes</p>
-              </div>
-              <button type="button" id="btn-limpar-feitas" class="btn-danger-soft oculto">
-                🧹 Limpar todas
-              </button>
-            </div>
-
-            <div class="grid-filtros-concluidos">
-              <div class="campo">
-                <label for="input-busca-concluidos">Pesquisar por nome</label>
-                <input
-                  type="search"
-                  id="input-busca-concluidos"
-                  placeholder="Ex.: louça, banheiro, lixo..."
-                />
-              </div>
-
-              <div class="campo">
-                <label for="filtro-cat-concluidos">Filtrar por cômodo</label>
-                <select id="filtro-cat-concluidos">
-                  <option value="todas">Todos os cômodos</option>
-                </select>
-              </div>
-
-              <div class="campo">
-                <label for="filtro-pessoa-concluidos">Filtrar por quem fez</label>
-                <select id="filtro-pessoa-concluidos">
-                  <option value="todos">Todas as pessoas</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div id="lista-concluidos" class="lista-tarefas"></div>
-
-          <div id="box-carregar-mais" class="box-carregar-mais oculto">
-            <button type="button" id="btn-carregar-mais" class="btn-secondary">
-              Mostrar mais antigas (+10)
+        <!-- =================================================
+             MÓDULO 1: TAREFAS
+             ================================================= -->
+        <section id="mod-tarefas" class="modulo-view oculto">
+          <div class="segmented-bar" id="subnav-tarefas">
+            <button type="button" class="seg-btn active" data-sub="afazeres">
+              <span>Afazeres</span>
+              <span id="seg-count-afazeres" class="seg-count">0</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="semana">
+              <span>Semana</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="concluidos">
+              <span>Concluídos</span>
+              <span id="seg-count-concluidos" class="seg-count">0</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="estatisticas">
+              <span>Indicadores</span>
             </button>
           </div>
-        </section>
 
-        <!-- =====================================================
-             ABA 3: ESTATÍSTICAS DAS TAREFAS
-             ===================================================== -->
-        <section id="view-estatisticas" class="view-section oculto">
-          <div class="kpi-grid">
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">A Fazer</span>
-                <span class="kpi-icone kpi-icone-indigo">📋</span>
+          <!-- AFAZERES -->
+          <div id="sub-tarefas-afazeres" class="modulo-view">
+            <div class="card filter-toolbar">
+              <div class="card-header-row" style="margin-bottom: 0;">
+                <div id="placar-semanal-strip" class="placar-strip"></div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="abrirSheetTarefa()">
+                  <i data-lucide="plus"></i>
+                  <span>Nova tarefa</span>
+                </button>
               </div>
-              <strong id="kpi-pendentes" class="kpi-numero">0</strong>
-              <span id="kpi-pendentes-sub" class="kpi-sub">0 agendadas para hoje</span>
+
+              <div class="search-and-chips">
+                <div class="search-box">
+                  <i data-lucide="search"></i>
+                  <input type="search" id="input-busca-afazeres" placeholder="Buscar tarefa ou observação" />
+                </div>
+                <div class="chips-scroll" id="filtros-status-afazeres">
+                  <button type="button" class="filter-pill active" data-status="todos">Todas</button>
+                  <button type="button" class="filter-pill danger-pill oculto" data-status="atrasadas" id="chip-atrasadas">Atrasadas</button>
+                  <button type="button" class="filter-pill" data-status="hoje">Hoje</button>
+                </div>
+              </div>
+
+              <div id="filtros-pessoas-afazeres" class="chips-scroll"></div>
+              <div id="filtros-categorias-afazeres" class="chips-scroll"></div>
             </div>
 
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">Concluídas</span>
-                <span class="kpi-icone kpi-icone-verde">✅</span>
-              </div>
-              <strong id="kpi-concluidas" class="kpi-numero">0</strong>
-              <span id="kpi-concluidas-sub" class="kpi-sub">0% do total registrado</span>
-            </div>
-
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">Atrasadas</span>
-                <span class="kpi-icone kpi-icone-vermelho">⚠️</span>
-              </div>
-              <strong id="kpi-atrasadas" class="kpi-numero">0</strong>
-              <span id="kpi-atrasadas-sub" class="kpi-sub">Tudo em dia</span>
-            </div>
-
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">Últimos 7 dias</span>
-                <span class="kpi-icone kpi-icone-ambar">🔥</span>
-              </div>
-              <strong id="kpi-semana" class="kpi-numero">0</strong>
-              <span id="kpi-semana-sub" class="kpi-sub">Tarefas entregues na semana</span>
-            </div>
+            <div id="lista-afazeres" class="tasks-stack"></div>
           </div>
 
-          <div class="charts-grid">
-            <div class="card chart-card">
-              <div class="chart-header">
-                <h3>Status Geral das Tarefas</h3>
-                <p>Proporção entre concluídas, em dia e atrasadas</p>
-              </div>
-              <div class="chart-canvas-wrapper">
-                <canvas id="chart-status"></canvas>
-              </div>
-            </div>
-
-            <div class="card chart-card">
-              <div class="chart-header">
-                <h3>Divisão por Pessoa</h3>
-                <p>Comparativo de tarefas feitas vs. pendentes</p>
-              </div>
-              <div class="chart-canvas-wrapper">
-                <canvas id="chart-pessoas"></canvas>
+          <!-- SEMANA -->
+          <div id="sub-tarefas-semana" class="modulo-view oculto">
+            <div class="card agenda-week-nav">
+              <button type="button" id="btn-semana-anterior" class="btn btn-soft btn-sm">
+                <i data-lucide="chevron-left"></i> Anterior
+              </button>
+              <strong id="label-intervalo-semana">Esta semana</strong>
+              <div style="display:flex;gap:6px;">
+                <button type="button" id="btn-semana-hoje" class="btn btn-soft btn-sm">Hoje</button>
+                <button type="button" id="btn-semana-proxima" class="btn btn-soft btn-sm">
+                  Próxima <i data-lucide="chevron-right"></i>
+                </button>
               </div>
             </div>
-
-            <div class="card chart-card">
-              <div class="chart-header">
-                <h3>Ritmo dos Últimos 7 Dias</h3>
-                <p>Quantidade de tarefas concluídas por dia</p>
-              </div>
-              <div class="chart-canvas-wrapper">
-                <canvas id="chart-semana"></canvas>
-              </div>
-            </div>
-
-            <div class="card chart-card">
-              <div class="chart-header">
-                <h3>Progresso por Cômodo</h3>
-                <p>Distribuição de conclusão por ambiente</p>
-              </div>
-              <div id="lista-progresso-comodos" class="lista-progresso-comodos"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- =====================================================
-             ABA 4: MERCADO - CARRINHO, ORÇAMENTO E LISTA POR CORREDOR
-             ===================================================== -->
-        <section id="view-mercado" class="view-section oculto">
-          <!-- Formulário Criar / Editar Compra -->
-          <div id="painel-nova-compra" class="card painel-form oculto">
-            <div class="painel-form-header">
-              <h2 id="titulo-form-compra">Iniciar Nova Compra</h2>
-              <button type="button" id="btn-fechar-nova-compra" class="btn-fechar" title="Fechar">✕</button>
-            </div>
-            <form id="form-nova-compra" class="form-tarefa">
-              <div class="campo">
-                <label for="input-compra-mercado">Mercado / Local</label>
-                <input type="text" id="input-compra-mercado" placeholder="Ex.: Atacadão, Assaí, Mercado do Bairro" required />
-              </div>
-              <div class="campo">
-                <label for="input-compra-data">Data da compra</label>
-                <input type="date" id="input-compra-data" required />
-              </div>
-              <div class="campo campo-full">
-                <label for="input-compra-orcamento">Teto de gastos / Orçamento limite (R$)</label>
-                <input type="number" id="input-compra-orcamento" step="0.01" min="0" placeholder="Ex.: 650.00" required />
-              </div>
-              <div class="form-acoes campo-full">
-                <button type="submit" id="btn-submit-compra" class="btn-primary">Salvar e Abrir Lista</button>
-              </div>
-            </form>
+            <div id="grid-agenda-semana" class="agenda-grid"></div>
           </div>
 
-          <!-- Estado vazio quando não há compra ativa -->
-          <div id="bloco-sem-compra" class="card estado-vazio-mercado oculto">
-            <div class="icone-grande">🛒</div>
-            <h2>Nenhuma compra aberta no momento</h2>
-            <p class="texto-suave">Defina o mercado e o teto de gastos para montar sua lista ou registrar itens no carrinho.</p>
-            <div class="acoes-vazio-mercado">
-              <button type="button" id="btn-abrir-nova-compra" class="btn-primary btn-auto">+ Iniciar Nova Compra</button>
-            </div>
-          </div>
-
-          <!-- Painel da Compra Ativa -->
-          <div id="bloco-compra-ativa" class="view-section oculto">
-            <!-- Cartão de Orçamento em Tempo Real -->
-            <div class="card card-orcamento">
-              <div class="orcamento-topo">
+          <!-- CONCLUÍDOS -->
+          <div id="sub-tarefas-concluidos" class="modulo-view oculto">
+            <div class="card filter-toolbar">
+              <div class="card-header-row" style="margin-bottom: 0;">
                 <div>
-                  <span class="badge-mercado-ativo">🛒 Compra em andamento</span>
-                  <h2 id="compra-ativa-mercado" class="titulo-mercado-ativo">Mercado</h2>
-                  <p id="compra-ativa-data" class="texto-suave">Data</p>
+                  <h3 class="card-title">Histórico de entregas</h3>
+                  <p id="info-contagem-concluidos" class="card-subtitle">Mostrando as 10 mais recentes</p>
                 </div>
-                <div class="acoes-topo-mercado">
-                  <button type="button" id="btn-editar-compra-ativa" class="btn-secondary" title="Editar mercado ou orçamento">✏️ Orçamento</button>
-                  <button type="button" id="btn-importar-recorrentes" class="btn-secondary" title="Importar itens recorrentes do catálogo">🔁 Recorrentes</button>
-                  <button type="button" id="btn-concluir-compra" class="btn-success-solid">✅ Finalizar Compra</button>
-                </div>
+                <button type="button" id="btn-limpar-feitas" class="btn btn-danger-soft btn-sm oculto">
+                  <i data-lucide="trash-2"></i> Limpar histórico
+                </button>
               </div>
 
-              <div class="orcamento-metricas">
-                <div class="metrica-box">
-                  <span class="metrica-label">Orçamento Limite</span>
-                  <strong id="orcamento-limite-val" class="metrica-valor">R$ 0,00</strong>
-                </div>
-                <div class="metrica-box metrica-destaque">
-                  <span class="metrica-label">No Carrinho (Pegos)</span>
-                  <strong id="orcamento-carrinho-val" class="metrica-valor">R$ 0,00</strong>
-                  <span id="orcamento-lista-total-val" class="metrica-sub">Previsto lista: R$ 0,00</span>
-                </div>
-                <div class="metrica-box">
-                  <span class="metrica-label">Saldo Restante</span>
-                  <strong id="orcamento-saldo-val" class="metrica-valor">R$ 0,00</strong>
-                </div>
+              <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+                <input type="search" id="input-busca-concluidos" placeholder="Pesquisar concluídas" />
+                <select id="filtro-cat-concluidos"><option value="todas">Todos os cômodos</option></select>
+                <select id="filtro-pessoa-concluidos"><option value="todos">Todos os moradores</option></select>
               </div>
-
-              <div class="progresso-orcamento-wrap">
-                <div class="progresso-orcamento-labels">
-                  <span>Uso do orçamento</span>
-                  <strong id="orcamento-pct-pill">0%</strong>
-                </div>
-                <div class="barra-fundo">
-                  <div id="orcamento-barra-fill" class="barra-preenchimento"></div>
-                </div>
-              </div>
-
-              <div id="alerta-orcamento-box" class="alerta-orcamento oculto"></div>
             </div>
 
-            <!-- Registro Rápido de Item / Carrinho -->
-            <div class="card">
-              <div class="painel-form-header">
-                <h2>➕ Adicionar Item à Lista ou Carrinho</h2>
-                <span id="info-preco-referencia-form" class="badge-ref-preco oculto"></span>
+            <div id="lista-concluidos" class="tasks-stack"></div>
+            <div id="box-carregar-mais" class="oculto" style="text-align:center;">
+              <button type="button" id="btn-carregar-mais" class="btn btn-soft">Carregar mais antigas</button>
+            </div>
+          </div>
+
+          <!-- INDICADORES -->
+          <div id="sub-tarefas-estatisticas" class="modulo-view oculto">
+            <div class="fin-kpi-grid">
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Pendentes</span><span class="kpi-squircle"><i data-lucide="clock-3"></i></span></div>
+                <strong id="kpi-pendentes" class="kpi-val">0</strong>
+                <span id="kpi-pendentes-sub" class="kpi-foot">0 para hoje</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Concluídas</span><span class="kpi-squircle"><i data-lucide="circle-check"></i></span></div>
+                <strong id="kpi-concluidas" class="kpi-val">0</strong>
+                <span id="kpi-concluidas-sub" class="kpi-foot">0% do total</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Atrasadas</span><span class="kpi-squircle"><i data-lucide="triangle-alert"></i></span></div>
+                <strong id="kpi-atrasadas" class="kpi-val">0</strong>
+                <span id="kpi-atrasadas-sub" class="kpi-foot">Tudo em dia</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Últimos 7 dias</span><span class="kpi-squircle"><i data-lucide="activity"></i></span></div>
+                <strong id="kpi-semana" class="kpi-val">0</strong>
+                <span class="kpi-foot">Tarefas entregues</span>
+              </div>
+            </div>
+
+            <div class="charts-two-col">
+              <div class="card">
+                <h3 class="card-title" style="margin-bottom:14px;">Status geral</h3>
+                <div class="chart-box"><canvas id="chart-status"></canvas></div>
+              </div>
+              <div class="card">
+                <h3 class="card-title" style="margin-bottom:14px;">Divisão por pessoa</h3>
+                <div class="chart-box"><canvas id="chart-pessoas"></canvas></div>
+              </div>
+              <div class="card">
+                <h3 class="card-title" style="margin-bottom:14px;">Ritmo semanal</h3>
+                <div class="chart-box"><canvas id="chart-semana"></canvas></div>
+              </div>
+              <div class="card">
+                <h3 class="card-title" style="margin-bottom:14px;">Progresso por cômodo</h3>
+                <div id="lista-progresso-comodos" class="mini-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =================================================
+             MÓDULO 2: MERCADO
+             ================================================= -->
+        <section id="mod-mercado" class="modulo-view oculto">
+          <div class="segmented-bar" id="subnav-mercado">
+            <button type="button" class="seg-btn active" data-sub="carrinho">
+              <span>Carrinho &amp; lista</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="historico">
+              <span>Histórico &amp; preços</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="catalogo">
+              <span>Catálogo</span>
+            </button>
+          </div>
+
+          <!-- CARRINHO -->
+          <div id="sub-mercado-carrinho" class="modulo-view">
+            <div id="bloco-sem-compra" class="card empty-state oculto">
+              <div class="empty-icon">
+                <i data-lucide="shopping-basket"></i>
+              </div>
+              <h2>Nenhuma compra em andamento</h2>
+              <p>Defina um teto de gastos e acompanhe o carrinho enquanto compra.</p>
+              <button type="button" class="btn btn-primary" onclick="abrirSheetCompra(false)">
+                <i data-lucide="plus"></i> Iniciar compra
+              </button>
+            </div>
+
+            <div id="bloco-compra-ativa" class="modulo-view oculto">
+              <div class="card market-hero-card">
+                <div class="card-header-row" style="margin-bottom:0;">
+                  <div>
+                    <span class="eyebrow-tag">Compra ativa</span>
+                    <h2 id="compra-ativa-mercado" class="market-title">Mercado</h2>
+                    <p id="compra-ativa-data" class="card-subtitle">Data</p>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-soft btn-sm" onclick="abrirSheetCompra(true)">
+                      <i data-lucide="pencil"></i> Orçamento
+                    </button>
+                    <button type="button" id="btn-importar-recorrentes" class="btn btn-soft btn-sm">
+                      <i data-lucide="repeat"></i> Recorrentes
+                    </button>
+                    <button type="button" id="btn-concluir-compra" class="btn btn-primary btn-sm">
+                      <i data-lucide="check"></i> Finalizar
+                    </button>
+                  </div>
+                </div>
+
+                <div class="budget-metrics-grid">
+                  <div class="metric-tile">
+                    <small>Orçamento</small>
+                    <strong id="orcamento-limite-val" class="mono valor-sensivel">R$ 0,00</strong>
+                  </div>
+                  <div class="metric-tile highlight">
+                    <small>No carrinho</small>
+                    <strong id="orcamento-carrinho-val" class="mono valor-sensivel">R$ 0,00</strong>
+                    <span id="orcamento-lista-total-val" class="metric-foot">Previsto lista: R$ 0,00</span>
+                  </div>
+                  <div class="metric-tile">
+                    <small>Restante</small>
+                    <strong id="orcamento-saldo-val" class="mono valor-sensivel">R$ 0,00</strong>
+                  </div>
+                </div>
+
+                <div class="progress-label-row">
+                  <span>Uso do orçamento</span>
+                  <span id="orcamento-pct-pill" class="mono">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="orcamento-barra-fill" class="progress-fill"></div>
+                </div>
+                <div id="alerta-orcamento-box" class="login-feedback oculto" style="margin-top:12px;"></div>
               </div>
 
-              <form id="form-item-compra" class="form-registro-item">
-                <div class="campo campo-item-nome">
-                  <label for="input-item-nome">Produto</label>
-                  <input
-                    type="text"
-                    id="input-item-nome"
-                    list="datalist-produtos"
-                    placeholder="Digite ou escolha do catálogo..."
-                    autocomplete="off"
-                    required
-                  />
-                  <datalist id="datalist-produtos"></datalist>
+              <div class="card">
+                <div class="card-header-row">
+                  <h3 class="card-title">Adicionar item</h3>
+                  <span id="info-preco-referencia-form" class="meta-tag rec-tag oculto"></span>
                 </div>
 
-                <div class="campo">
-                  <label for="input-item-qtd">Quantidade</label>
-                  <input type="number" id="input-item-qtd" step="0.001" min="0.001" value="1" required />
-                </div>
+                <form id="form-item-compra" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));">
+                  <div class="campo" style="grid-column: span 2;">
+                    <label for="input-item-nome">Produto</label>
+                    <input type="text" id="input-item-nome" list="datalist-produtos" placeholder="Arroz, leite, café..." autocomplete="off" required />
+                    <datalist id="datalist-produtos"></datalist>
+                  </div>
 
+                  <div class="campo">
+                    <label for="input-item-qtd">Quantidade</label>
+                    <input type="number" id="input-item-qtd" step="0.001" min="0.001" value="1" required />
+                  </div>
+
+                  <div class="campo">
+                    <label for="select-item-unidade">Unidade</label>
+                    <select id="select-item-unidade">
+                      <option value="un">un</option>
+                      <option value="kg">kg</option>
+                      <option value="g">g</option>
+                      <option value="L">L</option>
+                      <option value="ml">ml</option>
+                      <option value="pct">pct</option>
+                      <option value="cx">cx</option>
+                    </select>
+                  </div>
+
+                  <div class="campo">
+                    <label for="input-item-preco">Preço unitário</label>
+                    <input type="number" id="input-item-preco" step="0.01" min="0" placeholder="0,00" />
+                  </div>
+
+                  <div class="campo">
+                    <label for="select-item-corredor">Corredor</label>
+                    <select id="select-item-corredor">
+                      <option value="Hortifruti">Hortifruti</option>
+                      <option value="Açougue">Açougue</option>
+                      <option value="Padaria &amp; Frios">Padaria &amp; Frios</option>
+                      <option value="Mercearia" selected>Mercearia</option>
+                      <option value="Bebidas">Bebidas</option>
+                      <option value="Limpeza">Limpeza</option>
+                      <option value="Higiene">Higiene</option>
+                      <option value="Pets">Pets</option>
+                      <option value="Outros">Outros</option>
+                    </select>
+                  </div>
+
+                  <div class="campo">
+                    <label for="input-item-foto">Foto da etiqueta</label>
+                    <label for="input-item-foto" class="btn btn-soft btn-block" style="cursor:pointer;">
+                      <i data-lucide="camera"></i>
+                      <span id="label-foto-status">Anexar</span>
+                    </label>
+                    <input type="file" id="input-item-foto" accept="image/*" capture="environment" class="oculto" />
+                  </div>
+
+                  <div class="campo-full form-actions-row">
+                    <label class="check-label">
+                      <input type="checkbox" id="check-item-comprado" />
+                      <span>Já está no carrinho</span>
+                    </label>
+                    <button type="submit" id="btn-submit-item" class="btn btn-primary">
+                      <i data-lucide="plus"></i> Adicionar
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card filter-toolbar">
+                <div class="search-and-chips">
+                  <div class="search-box">
+                    <i data-lucide="search"></i>
+                    <input type="search" id="input-busca-mercado" placeholder="Filtrar item na lista" />
+                  </div>
+                  <div class="chips-scroll" id="filtros-status-mercado">
+                    <button type="button" class="filter-pill active" data-status="todos">Todos</button>
+                    <button type="button" class="filter-pill" data-status="pendentes">Falta pegar</button>
+                    <button type="button" class="filter-pill" data-status="comprados">No carrinho</button>
+                  </div>
+                </div>
+                <div id="filtros-corredor-mercado" class="chips-scroll"></div>
+              </div>
+
+              <div id="lista-itens-mercado" class="tasks-stack"></div>
+            </div>
+          </div>
+
+          <!-- HISTÓRICO -->
+          <div id="sub-mercado-historico" class="modulo-view oculto">
+            <div class="fin-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Gasto no mês</span><span class="kpi-squircle"><i data-lucide="shopping-bag"></i></span></div>
+                <strong id="kpi-mercado-mes" class="kpi-val valor-sensivel">R$ 0,00</strong>
+                <span class="kpi-foot">Compras concluídas no mês</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Idas ao mercado</span><span class="kpi-squircle"><i data-lucide="receipt"></i></span></div>
+                <strong id="kpi-mercado-compras" class="kpi-val">0</strong>
+                <span class="kpi-foot">Total registrado</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Ticket médio</span><span class="kpi-squircle"><i data-lucide="trending-up"></i></span></div>
+                <strong id="kpi-mercado-ticket" class="kpi-val valor-sensivel">R$ 0,00</strong>
+                <span class="kpi-foot">Média por compra</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h3 class="card-title">Evolução de preço</h3>
+                  <p class="card-subtitle">Valores pagos por produto, entre mercados e datas</p>
+                </div>
+                <select id="select-produto-comparacao" style="max-width:260px;">
+                  <option value="">Selecione um produto</option>
+                </select>
+              </div>
+              <div class="chart-box" style="margin-bottom:14px;"><canvas id="chart-preco-produto"></canvas></div>
+              <div id="tabela-comparacao-produto" class="table-wrap"></div>
+            </div>
+
+            <div class="card">
+              <h3 class="card-title" style="margin-bottom:14px;">Compras anteriores</h3>
+              <div id="lista-compras-historico" class="tasks-stack"></div>
+            </div>
+          </div>
+
+          <!-- CATÁLOGO -->
+          <div id="sub-mercado-catalogo" class="modulo-view oculto">
+            <div class="card">
+              <h3 id="titulo-form-catalogo" class="card-title" style="margin-bottom:14px;">Catálogo de produtos</h3>
+              <form id="form-produto-catalogo" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+                <div class="campo" style="grid-column: span 2;">
+                  <label for="input-prod-nome">Nome do produto</label>
+                  <input type="text" id="input-prod-nome" placeholder="Arroz branco 5kg" required />
+                </div>
                 <div class="campo">
-                  <label for="select-item-unidade">Unidade</label>
-                  <select id="select-item-unidade">
+                  <label for="select-prod-corredor">Corredor</label>
+                  <select id="select-prod-corredor">
+                    <option value="Hortifruti">Hortifruti</option>
+                    <option value="Açougue">Açougue</option>
+                    <option value="Padaria &amp; Frios">Padaria &amp; Frios</option>
+                    <option value="Mercearia" selected>Mercearia</option>
+                    <option value="Bebidas">Bebidas</option>
+                    <option value="Limpeza">Limpeza</option>
+                    <option value="Higiene">Higiene</option>
+                    <option value="Pets">Pets</option>
+                    <option value="Outros">Outros</option>
+                  </select>
+                </div>
+                <div class="campo">
+                  <label for="select-prod-unidade">Unidade</label>
+                  <select id="select-prod-unidade">
                     <option value="un">un</option>
                     <option value="kg">kg</option>
                     <option value="g">g</option>
@@ -473,277 +634,647 @@
                     <option value="cx">cx</option>
                   </select>
                 </div>
-
                 <div class="campo">
-                  <label for="input-item-preco">Preço Unit. (R$)</label>
-                  <input type="number" id="input-item-preco" step="0.01" min="0" placeholder="0,00" />
+                  <label for="input-prod-preco">Preço de referência</label>
+                  <input type="number" id="input-prod-preco" step="0.01" min="0" value="0" required />
                 </div>
-
                 <div class="campo">
-                  <label for="select-item-corredor">Corredor / Setor</label>
-                  <select id="select-item-corredor">
-                    <option value="Hortifruti">🥬 Hortifruti</option>
-                    <option value="Açougue">🥩 Açougue</option>
-                    <option value="Padaria & Frios">🧀 Padaria & Frios</option>
-                    <option value="Mercearia" selected>🍝 Mercearia</option>
-                    <option value="Bebidas">🥤 Bebidas</option>
-                    <option value="Limpeza">🧹 Limpeza</option>
-                    <option value="Higiene">🧴 Higiene</option>
-                    <option value="Pets">🐾 Pets</option>
-                    <option value="Outros">📦 Outros</option>
-                  </select>
+                  <label for="input-prod-estoque">Qtd. padrão</label>
+                  <input type="number" id="input-prod-estoque" step="0.1" min="0" value="1" />
                 </div>
-
-                <div class="campo campo-foto">
-                  <label for="input-item-foto">Foto da etiqueta (opcional)</label>
-                  <label for="input-item-foto" class="btn-upload-foto">
-                    <span>📷</span>
-                    <span id="label-foto-status">Anexar foto</span>
-                  </label>
-                  <input type="file" id="input-item-foto" accept="image/*" capture="environment" class="oculto" />
+                <div class="campo">
+                  <label for="input-prod-mercado">Último mercado</label>
+                  <input type="text" id="input-prod-mercado" placeholder="Opcional" />
                 </div>
-
-                <div class="campo-acoes-item">
-                  <label class="checkbox-inline">
-                    <input type="checkbox" id="check-item-comprado" />
-                    <span>Já coloquei no carrinho</span>
+                <div class="campo-full form-actions-row">
+                  <label class="check-label">
+                    <input type="checkbox" id="check-prod-recorrente" />
+                    <span>Item recorrente (entra em toda compra)</span>
                   </label>
-                  <button type="submit" id="btn-submit-item" class="btn-primary btn-auto">+ Adicionar</button>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" id="btn-cancelar-prod" class="btn btn-soft oculto">Cancelar</button>
+                    <button type="submit" id="btn-submit-produto" class="btn btn-primary">Salvar Produto</button>
+                  </div>
                 </div>
               </form>
             </div>
 
-            <!-- Filtros da Lista por Corredor e Status -->
-            <div class="card card-filtros">
-              <div class="filtros-topo-linha">
-                <input type="search" id="input-busca-mercado" placeholder="🔍 Filtrar item na lista..." />
-                <div class="grupo-chips" id="filtros-status-mercado">
-                  <button type="button" class="chip active" data-status="todos">Todos</button>
-                  <button type="button" class="chip" data-status="pendentes">Falta pegar</button>
-                  <button type="button" class="chip" data-status="comprados">No carrinho</button>
+            <div class="card">
+              <div class="search-and-chips" style="margin-bottom:14px;">
+                <div class="search-box">
+                  <i data-lucide="search"></i>
+                  <input type="search" id="input-busca-catalogo" placeholder="Buscar no catálogo" />
                 </div>
+                <select id="filtro-corredor-catalogo" style="max-width:210px;">
+                  <option value="todos">Todos os corredores</option>
+                  <option value="Hortifruti">Hortifruti</option>
+                  <option value="Açougue">Açougue</option>
+                  <option value="Padaria &amp; Frios">Padaria &amp; Frios</option>
+                  <option value="Mercearia">Mercearia</option>
+                  <option value="Bebidas">Bebidas</option>
+                  <option value="Limpeza">Limpeza</option>
+                  <option value="Higiene">Higiene</option>
+                  <option value="Pets">Pets</option>
+                  <option value="Outros">Outros</option>
+                </select>
               </div>
-
-              <div class="filtro-bloco">
-                <span class="filtro-label">Corredor</span>
-                <div id="filtros-corredor-mercado" class="lista-scroll-horizontal"></div>
-              </div>
+              <div id="lista-produtos-catalogo" class="tasks-stack"></div>
             </div>
-
-            <!-- Lista Agrupada por Corredor -->
-            <div id="lista-itens-mercado" class="lista-corredores"></div>
           </div>
         </section>
 
-        <!-- =====================================================
-             ABA 5: MERCADO - HISTÓRICO & COMPARAÇÃO DE PREÇOS
-             ===================================================== -->
-        <section id="view-mercado-historico" class="view-section oculto">
-          <div class="kpi-grid kpi-grid-3">
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">Gasto no Mês Atual</span>
-                <span class="kpi-icone kpi-icone-verde">💸</span>
-              </div>
-              <strong id="kpi-mercado-mes" class="kpi-numero">R$ 0,00</strong>
-              <span class="kpi-sub">Total em compras concluídas no mês</span>
+        <!-- =================================================
+             MÓDULO 3: FINANÇAS
+             ================================================= -->
+        <section id="mod-financas" class="modulo-view oculto">
+          <div class="card-header-row" style="margin-bottom:0;">
+            <div class="month-navigator">
+              <button type="button" id="btn-fin-mes-ant" class="icon-btn icon-btn-ghost icon-btn-sm">
+                <i data-lucide="chevron-left"></i>
+              </button>
+              <span id="fin-mes-label" class="month-label">dezembro de 2026</span>
+              <button type="button" id="btn-fin-mes-prox" class="icon-btn icon-btn-ghost icon-btn-sm">
+                <i data-lucide="chevron-right"></i>
+              </button>
             </div>
 
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">Compras Realizadas</span>
-                <span class="kpi-icone kpi-icone-indigo">🧾</span>
-              </div>
-              <strong id="kpi-mercado-compras" class="kpi-numero">0</strong>
-              <span class="kpi-sub">Idas ao mercado registradas</span>
-            </div>
-
-            <div class="card kpi-card">
-              <div class="kpi-topo">
-                <span class="kpi-titulo">Média por Compra</span>
-                <span class="kpi-icone kpi-icone-ambar">📊</span>
-              </div>
-              <strong id="kpi-mercado-ticket" class="kpi-numero">R$ 0,00</strong>
-              <span class="kpi-sub">Ticket médio histórico</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-soft btn-sm" onclick="abrirSheetLancamento('receita')">
+                <i data-lucide="plus"></i> Receita
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="abrirSheetLancamento('despesa')">
+                <i data-lucide="minus"></i> Despesa
+              </button>
             </div>
           </div>
 
-          <!-- Comparador de Preços por Item / Mercado -->
-          <div class="card">
-            <div class="comparador-header">
+          <div class="segmented-bar" id="subnav-financas">
+            <button type="button" class="seg-btn active" data-sub="resumo">
+              <span>Visão geral</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="lancamentos">
+              <span>Lançamentos</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="contas">
+              <span>Contas &amp; cartões</span>
+            </button>
+            <button type="button" class="seg-btn" data-sub="metas">
+              <span>Metas</span>
+            </button>
+          </div>
+
+          <!-- RESUMO -->
+          <div id="sub-financas-resumo" class="modulo-view">
+            <div class="fin-kpi-grid">
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Receitas</span><span class="kpi-squircle"><i data-lucide="arrow-down-left"></i></span></div>
+                <strong id="fin-kpi-receitas" class="kpi-val valor-sensivel">R$ 0,00</strong>
+                <span id="fin-kpi-receitas-sub" class="kpi-foot">R$ 0,00 recebidas</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Despesas</span><span class="kpi-squircle"><i data-lucide="arrow-up-right"></i></span></div>
+                <strong id="fin-kpi-despesas" class="kpi-val valor-sensivel">R$ 0,00</strong>
+                <span id="fin-kpi-despesas-sub" class="kpi-foot">R$ 0,00 pagas</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>Balanço</span><span class="kpi-squircle"><i data-lucide="scale"></i></span></div>
+                <strong id="fin-kpi-balanco" class="kpi-val valor-sensivel">R$ 0,00</strong>
+                <span class="kpi-foot">Receitas menos despesas</span>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-head"><span>A pagar</span><span class="kpi-squircle"><i data-lucide="hourglass"></i></span></div>
+                <strong id="fin-kpi-pendente" class="kpi-val valor-sensivel">R$ 0,00</strong>
+                <span id="fin-kpi-pendente-sub" class="kpi-foot">0 contas em aberto</span>
+              </div>
+            </div>
+
+            <div class="charts-two-col">
+              <div class="card">
+                <h3 class="card-title" style="margin-bottom:14px;">Despesas por categoria</h3>
+                <div class="chart-box"><canvas id="chart-fin-categorias"></canvas></div>
+              </div>
+              <div class="card">
+                <h3 class="card-title" style="margin-bottom:14px;">Últimos 6 meses</h3>
+                <div class="chart-box"><canvas id="chart-fin-fluxo"></canvas></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3 class="card-title">Lançamentos recentes</h3>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="mudarSubAba('financas', 'lancamentos')">
+                  Ver todos <i data-lucide="arrow-right"></i>
+                </button>
+              </div>
+              <div id="fin-ultimos-lancamentos" class="tx-stack"></div>
+            </div>
+          </div>
+
+          <!-- LANÇAMENTOS -->
+          <div id="sub-financas-lancamentos" class="modulo-view oculto">
+            <div class="card filter-toolbar">
+              <div class="search-and-chips">
+                <div class="search-box">
+                  <i data-lucide="search"></i>
+                  <input type="search" id="input-busca-fin" placeholder="Buscar lançamento" />
+                </div>
+                <div class="chips-scroll" id="filtros-tipo-fin">
+                  <button type="button" class="filter-pill active" data-tipo="todos">Todos</button>
+                  <button type="button" class="filter-pill" data-tipo="receita">Receitas</button>
+                  <button type="button" class="filter-pill" data-tipo="despesa">Despesas</button>
+                  <button type="button" class="filter-pill danger-pill" data-tipo="pendente">Pendentes</button>
+                </div>
+              </div>
+              <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+                <select id="filtro-conta-fin"><option value="todas">Todas as contas e cartões</option></select>
+                <select id="filtro-cat-fin"><option value="todas">Todas as categorias</option></select>
+              </div>
+            </div>
+
+            <div id="lista-lancamentos-fin" class="tx-stack"></div>
+          </div>
+
+          <!-- CONTAS -->
+          <div id="sub-financas-contas" class="modulo-view oculto">
+            <div class="card-header-row" style="margin-bottom:0;">
               <div>
-                <h2>📈 Variação de Preço por Produto e Mercado</h2>
-                <p class="texto-suave">Compare quanto você pagou em cada ida ao mercado para identificar aumentos ou promoções.</p>
+                <h3 class="card-title">Contas, carteiras e cartões</h3>
+                <p class="card-subtitle">Saldos atualizados e limites utilizados</p>
               </div>
-              <div class="campo campo-select-comparador">
-                <select id="select-produto-comparacao">
-                  <option value="">Selecione um produto...</option>
-                </select>
-              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="abrirSheetConta()">
+                <i data-lucide="plus"></i> Nova conta
+              </button>
             </div>
-
-            <div class="chart-canvas-wrapper chart-preco-wrap">
-              <canvas id="chart-preco-produto"></canvas>
-            </div>
-
-            <div id="tabela-comparacao-produto" class="tabela-comparacao-wrap"></div>
+            <div id="lista-contas-fin" class="wallets-grid"></div>
           </div>
 
-          <!-- Lista de Compras Anteriores -->
-          <div class="card">
-            <div class="config-card-header">
-              <h2>🧾 Compras Anteriores</h2>
-              <p>Clique em uma compra para ver os itens, preços pagos e fotos das etiquetas, ou reaproveite a lista.</p>
+          <!-- METAS -->
+          <div id="sub-financas-metas" class="modulo-view oculto">
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h3 class="card-title">Orçamento por categoria</h3>
+                  <p class="card-subtitle">Limites de gasto para o mês selecionado</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="abrirSheetMeta()">
+                  <i data-lucide="target"></i> Definir meta
+                </button>
+              </div>
+              <div id="lista-metas-fin"></div>
             </div>
-            <div id="lista-compras-historico" class="lista-tarefas"></div>
           </div>
         </section>
 
-        <!-- =====================================================
-             ABA 6: MERCADO - CATÁLOGO BASE DE PRODUTOS
-             ===================================================== -->
-        <section id="view-mercado-produtos" class="view-section oculto">
-          <div class="card">
-            <div class="config-card-header">
-              <h2>📦 Catálogo Base de Produtos</h2>
-              <p>Cadastre os produtos habituais da casa. Ao finalizar cada compra, o último preço pago é atualizado automaticamente aqui.</p>
-            </div>
-
-            <form id="form-produto-catalogo" class="form-catalogo">
-              <div class="campo campo-cat-nome">
-                <label for="input-prod-nome">Nome do produto</label>
-                <input type="text" id="input-prod-nome" placeholder="Ex.: Arroz Branco 5kg" required />
-              </div>
-
-              <div class="campo">
-                <label for="select-prod-corredor">Corredor</label>
-                <select id="select-prod-corredor">
-                  <option value="Hortifruti">🥬 Hortifruti</option>
-                  <option value="Açougue">🥩 Açougue</option>
-                  <option value="Padaria & Frios">🧀 Padaria & Frios</option>
-                  <option value="Mercearia" selected>🍝 Mercearia</option>
-                  <option value="Bebidas">🥤 Bebidas</option>
-                  <option value="Limpeza">🧹 Limpeza</option>
-                  <option value="Higiene">🧴 Higiene</option>
-                  <option value="Pets">🐾 Pets</option>
-                  <option value="Outros">📦 Outros</option>
-                </select>
-              </div>
-
-              <div class="campo">
-                <label for="select-prod-unidade">Unidade</label>
-                <select id="select-prod-unidade">
-                  <option value="un">un</option>
-                  <option value="kg">kg</option>
-                  <option value="g">g</option>
-                  <option value="L">L</option>
-                  <option value="ml">ml</option>
-                  <option value="pct">pct</option>
-                  <option value="cx">cx</option>
-                </select>
-              </div>
-
-              <div class="campo">
-                <label for="input-prod-preco">Preço ref. (R$)</label>
-                <input type="number" id="input-prod-preco" step="0.01" min="0" value="0" required />
-              </div>
-
-              <div class="campo">
-                <label for="input-prod-estoque">Estoque mín.</label>
-                <input type="number" id="input-prod-estoque" step="0.1" min="0" value="1" />
-              </div>
-
-              <div class="campo">
-                <label for="input-prod-mercado">Último mercado</label>
-                <input type="text" id="input-prod-mercado" placeholder="Opcional" />
-              </div>
-
-              <div class="campo-acoes-item campo-full">
-                <label class="checkbox-inline">
-                  <input type="checkbox" id="check-prod-recorrente" />
-                  <span>Item recorrente (entra todo mês)</span>
-                </label>
-                <div class="grupo-botoes-inline">
-                  <button type="button" id="btn-cancelar-prod" class="btn-secondary oculto">Cancelar</button>
-                  <button type="submit" id="btn-submit-produto" class="btn-primary btn-auto">Salvar Produto</button>
+        <!-- =================================================
+             MÓDULO 4: AJUSTES
+             ================================================= -->
+        <section id="mod-ajustes" class="modulo-view oculto">
+          <div class="charts-two-col">
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h3 class="card-title"><i data-lucide="users"></i> Moradores</h3>
+                  <p class="card-subtitle">Vincule o e-mail de login de cada pessoa</p>
                 </div>
               </div>
-            </form>
-          </div>
 
-          <div class="card">
-            <div class="filtros-topo-linha" style="margin-bottom: 14px;">
-              <input type="search" id="input-busca-catalogo" placeholder="🔍 Buscar produto no catálogo..." />
-              <select id="filtro-corredor-catalogo" style="max-width: 220px;">
-                <option value="todos">Todos os corredores</option>
-                <option value="Hortifruti">🥬 Hortifruti</option>
-                <option value="Açougue">🥩 Açougue</option>
-                <option value="Padaria & Frios">🧀 Padaria & Frios</option>
-                <option value="Mercearia">🍝 Mercearia</option>
-                <option value="Bebidas">🥤 Bebidas</option>
-                <option value="Limpeza">🧹 Limpeza</option>
-                <option value="Higiene">🧴 Higiene</option>
-                <option value="Pets">🐾 Pets</option>
-                <option value="Outros">📦 Outros</option>
-              </select>
-            </div>
-            <div id="lista-produtos-catalogo" class="lista-tarefas"></div>
-          </div>
-        </section>
-
-        <!-- =====================================================
-             ABA 7: CONFIGURAÇÕES (PESSOAS E CÔMODOS)
-             ===================================================== -->
-        <section id="view-configuracoes" class="view-section oculto">
-          <div class="grid-configuracoes">
-            <div class="card">
-              <div class="config-card-header">
-                <h2>👥 Pessoas da Casa</h2>
-                <p>Cadastre quem participa das tarefas domésticas.</p>
-              </div>
-
-              <form id="form-membro" class="form-config">
-                <input type="text" id="input-nome-membro" placeholder="Nome da pessoa" required />
-                <input type="color" id="input-cor-membro" value="#4f46e5" title="Escolha a cor" />
-                <button type="submit" id="btn-submit-membro" class="btn-primary">Adicionar</button>
+              <form id="form-membro" class="form-grid" style="margin-bottom:14px;">
+                <input type="text" id="input-nome-membro" placeholder="Nome" required />
+                <input type="email" id="input-email-membro" placeholder="E-mail de login (opcional)" />
+                <div class="campo-full" style="display:flex;gap:8px;align-items:center;">
+                  <input type="color" id="input-cor-membro" value="#5B7F95" class="color-swatch" />
+                  <button type="submit" class="btn btn-primary" style="flex:1;">Adicionar morador</button>
+                </div>
               </form>
-
-              <div id="lista-membros-config" class="lista-itens-config"></div>
+              <div id="lista-membros-config" class="mini-list"></div>
             </div>
 
             <div class="card">
-              <div class="config-card-header">
-                <h2>🛋️ Cômodos e Áreas</h2>
-                <p>Organize os ambientes para filtrar suas tarefas.</p>
+              <div class="card-header-row">
+                <div>
+                  <h3 class="card-title"><i data-lucide="door-open"></i> Cômodos</h3>
+                  <p class="card-subtitle">Ambientes para organizar as tarefas</p>
+                </div>
               </div>
 
-              <form id="form-categoria" class="form-config">
-                <input type="text" id="input-icone-categoria" value="🏠" maxlength="4" class="input-emoji" title="Emoji" required />
+              <form id="form-categoria" style="display:flex;gap:8px;margin-bottom:14px;">
+                <input type="text" id="input-icone-categoria" value="🏠" maxlength="4" style="width:58px;text-align:center;" required />
                 <input type="text" id="input-nome-categoria" placeholder="Nome do cômodo" required />
-                <button type="submit" id="btn-submit-categoria" class="btn-primary">Adicionar</button>
+                <button type="submit" class="btn btn-primary">Adicionar</button>
               </form>
+              <div id="lista-categorias-config" class="mini-list"></div>
+            </div>
 
-              <div id="lista-categorias-config" class="lista-itens-config"></div>
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h3 class="card-title"><i data-lucide="tags"></i> Categorias financeiras</h3>
+                  <p class="card-subtitle">Categorias de receitas e despesas</p>
+                </div>
+              </div>
+
+              <form id="form-cat-financeira" class="form-grid" style="margin-bottom:14px;">
+                <input type="text" id="input-catfin-nome" placeholder="Nome (ex.: Assinaturas)" required />
+                <select id="select-catfin-tipo">
+                  <option value="despesa">Despesa</option>
+                  <option value="receita">Receita</option>
+                </select>
+                <div class="campo-full" style="display:flex;gap:8px;align-items:center;">
+                  <input type="text" id="input-catfin-icone" value="💸" maxlength="4" style="width:58px;text-align:center;" required />
+                  <input type="color" id="input-catfin-cor" value="#2F5E4E" class="color-swatch" />
+                  <button type="submit" class="btn btn-primary" style="flex:1;">Adicionar categoria</button>
+                </div>
+              </form>
+              <div id="lista-catfin-config" class="mini-list"></div>
+            </div>
+
+            <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:16px;">
+              <div>
+                <h3 class="card-title"><i data-lucide="bell"></i> Lembretes</h3>
+                <p class="card-subtitle" style="margin-bottom:14px;">Resumo diário das tarefas neste aparelho</p>
+                <div class="form-grid">
+                  <div class="campo">
+                    <label for="input-hora-lembrete">Horário do resumo</label>
+                    <input type="text" id="input-hora-lembrete" value="08:30" placeholder="08:30" />
+                  </div>
+                  <div class="campo" style="justify-content:flex-end;">
+                    <button type="button" id="btn-ativar-lembretes" class="btn btn-soft">
+                      Ativar notificações
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="session-row">
+                <div>
+                  <strong id="ajustes-user-nome" style="display:block;">Morador</strong>
+                  <small id="ajustes-user-email" style="color:var(--text-secondary);">...</small>
+                </div>
+                <button type="button" id="btn-logout-ajustes" class="btn btn-danger-soft btn-sm">
+                  <i data-lucide="log-out"></i> Sair
+                </button>
+              </div>
             </div>
           </div>
         </section>
       </main>
     </div>
+
+    <!-- DOCK MOBILE -->
+    <nav class="mobile-dock" aria-label="Menu rápido mobile">
+      <button type="button" class="dock-btn active" data-modulo="cockpit">
+        <i data-lucide="layout-grid"></i>
+        <span>Início</span>
+      </button>
+      <button type="button" class="dock-btn" data-modulo="tarefas">
+        <i data-lucide="circle-check"></i>
+        <span>Tarefas</span>
+      </button>
+      <button type="button" class="dock-fab" id="btn-mobile-quick-add" aria-label="Novo registro">
+        <i data-lucide="plus"></i>
+      </button>
+      <button type="button" class="dock-btn" data-modulo="mercado">
+        <i data-lucide="shopping-basket"></i>
+        <span>Mercado</span>
+      </button>
+      <button type="button" class="dock-btn" data-modulo="financas">
+        <i data-lucide="wallet"></i>
+        <span>Finanças</span>
+      </button>
+    </nav>
   </div>
 
-  <!-- Modal Lightbox para Foto da Etiqueta / Nota -->
-  <div id="modal-foto" class="modal-backdrop oculto" role="dialog" aria-modal="true">
-    <div class="modal-foto-card">
-      <div class="painel-form-header">
-        <h3 id="modal-foto-legenda">Foto da Etiqueta</h3>
-        <button type="button" id="btn-fechar-modal-foto" class="btn-fechar">✕</button>
+  <!-- =====================================================
+       BOTTOM SHEETS / MODAIS
+       ===================================================== -->
+  <!-- 1. Ação rápida -->
+  <div id="sheet-quick-add" class="sheet-backdrop oculto">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Novo registro</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
       </div>
-      <img id="modal-foto-img" src="" alt="Foto da etiqueta de preço" />
+      <div class="quick-actions-grid">
+        <button type="button" class="quick-action-tile" onclick="fecharSheets(); abrirSheetTarefa();">
+          <span class="kpi-squircle"><i data-lucide="circle-check"></i></span>
+          <div>
+            <strong>Tarefa</strong>
+            <small>Rotina, rodízio ou checklist</small>
+          </div>
+        </button>
+
+        <button type="button" class="quick-action-tile" onclick="fecharSheets(); abrirSheetLancamento('despesa');">
+          <span class="kpi-squircle"><i data-lucide="arrow-up-right"></i></span>
+          <div>
+            <strong>Despesa</strong>
+            <small>Conta, cartão ou parcela</small>
+          </div>
+        </button>
+
+        <button type="button" class="quick-action-tile" onclick="fecharSheets(); abrirSheetLancamento('receita');">
+          <span class="kpi-squircle"><i data-lucide="arrow-down-left"></i></span>
+          <div>
+            <strong>Receita</strong>
+            <small>Salário ou entrada extra</small>
+          </div>
+        </button>
+
+        <button type="button" class="quick-action-tile" onclick="fecharSheets(); navegarModulo('mercado'); abrirSheetCompra(false);">
+          <span class="kpi-squircle"><i data-lucide="shopping-basket"></i></span>
+          <div>
+            <strong>Compra no mercado</strong>
+            <small>Abrir carrinho com orçamento</small>
+          </div>
+        </button>
+      </div>
     </div>
   </div>
 
-  <!-- Notificações Flutuantes (Toasts) -->
-  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  <!-- 2. Tarefa -->
+  <div id="sheet-tarefa" class="sheet-backdrop oculto">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="titulo-sheet-tarefa">Nova Tarefa</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
+      </div>
+
+      <form id="form-tarefa" class="form-grid">
+        <div class="campo campo-full">
+          <label for="input-titulo">O que precisa ser feito?</label>
+          <input type="text" id="input-titulo" placeholder="Lavar louça, tirar o lixo..." required />
+        </div>
+
+        <div class="campo">
+          <label for="select-membro">Responsável</label>
+          <select id="select-membro" required></select>
+        </div>
+
+        <div class="campo">
+          <label for="select-categoria">Cômodo</label>
+          <select id="select-categoria"><option value="">Sem cômodo</option></select>
+        </div>
+
+        <div class="campo">
+          <label for="input-data">Data prevista</label>
+          <input type="date" id="input-data" required />
+        </div>
+
+        <div class="campo">
+          <label for="select-turno">Turno</label>
+          <select id="select-turno">
+            <option value="Qualquer hora">Qualquer hora</option>
+            <option value="Manhã">Manhã</option>
+            <option value="Tarde">Tarde</option>
+            <option value="Noite">Noite</option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="select-pontos">Esforço</label>
+          <select id="select-pontos">
+            <option value="1">1 ponto · rápida</option>
+            <option value="2">2 pontos · média</option>
+            <option value="3">3 pontos · pesada</option>
+            <option value="5">5 pontos · faxina</option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="select-recorrencia">Repetição</label>
+          <select id="select-recorrencia">
+            <option value="unica">Não repete</option>
+            <option value="diaria">Diária</option>
+            <option value="semanal">Semanal</option>
+            <option value="quinzenal">Quinzenal</option>
+            <option value="mensal">Mensal</option>
+            <option value="dias_semana">Dias específicos</option>
+          </select>
+        </div>
+
+        <div id="box-dias-semana" class="campo campo-full oculto">
+          <label>Dias da semana</label>
+          <div class="weekdays-picker" id="picker-dias-semana">
+            <button type="button" class="weekday-btn" data-dia="0">D</button>
+            <button type="button" class="weekday-btn" data-dia="1">S</button>
+            <button type="button" class="weekday-btn" data-dia="2">T</button>
+            <button type="button" class="weekday-btn" data-dia="3">Q</button>
+            <button type="button" class="weekday-btn" data-dia="4">Q</button>
+            <button type="button" class="weekday-btn" data-dia="5">S</button>
+            <button type="button" class="weekday-btn" data-dia="6">S</button>
+          </div>
+        </div>
+
+        <div class="campo-full">
+          <label class="check-label">
+            <input type="checkbox" id="check-rodizio" />
+            <span>Rodízio automático entre os moradores a cada repetição</span>
+          </label>
+        </div>
+
+        <div class="campo campo-full">
+          <label for="input-observacoes">Observações</label>
+          <textarea id="input-observacoes" placeholder="Opcional"></textarea>
+        </div>
+
+        <div class="campo-full sheet-actions">
+          <button type="button" class="btn btn-soft" onclick="fecharSheets()">Cancelar</button>
+          <button type="submit" id="btn-submit-tarefa" class="btn btn-primary">Salvar tarefa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Compra -->
+  <div id="sheet-compra" class="sheet-backdrop oculto">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="titulo-form-compra">Iniciar Nova Compra</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
+      </div>
+      <form id="form-nova-compra" class="form-grid">
+        <div class="campo">
+          <label for="input-compra-mercado">Mercado</label>
+          <input type="text" id="input-compra-mercado" placeholder="Atacadão, Assaí..." required />
+        </div>
+        <div class="campo">
+          <label for="input-compra-data">Data</label>
+          <input type="date" id="input-compra-data" required />
+        </div>
+        <div class="campo campo-full">
+          <label for="input-compra-orcamento">Teto de gastos (R$)</label>
+          <input type="number" id="input-compra-orcamento" step="0.01" min="0" placeholder="650,00" required />
+        </div>
+        <div class="campo-full sheet-actions">
+          <button type="button" class="btn btn-soft" onclick="fecharSheets()">Cancelar</button>
+          <button type="submit" id="btn-submit-compra" class="btn btn-primary">Salvar compra</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Lançamento -->
+  <div id="sheet-lancamento" class="sheet-backdrop oculto">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="titulo-sheet-lancamento">Novo Lançamento</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
+      </div>
+      <form id="form-lancamento-fin" class="form-grid">
+        <div class="campo">
+          <label for="select-fin-tipo">Tipo</label>
+          <select id="select-fin-tipo">
+            <option value="despesa">Despesa</option>
+            <option value="receita">Receita</option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="input-fin-valor">Valor (R$)</label>
+          <input type="number" id="input-fin-valor" step="0.01" min="0.01" placeholder="0,00" required />
+        </div>
+
+        <div class="campo campo-full">
+          <label for="input-fin-descricao">Descrição</label>
+          <input type="text" id="input-fin-descricao" placeholder="Conta de luz, salário..." required />
+        </div>
+
+        <div class="campo">
+          <label for="input-fin-data">Data</label>
+          <input type="date" id="input-fin-data" required />
+        </div>
+
+        <div class="campo">
+          <label for="select-fin-status">Status</label>
+          <select id="select-fin-status">
+            <option value="pago">Pago / recebido</option>
+            <option value="pendente">Pendente</option>
+            <option value="atrasado">Atrasado</option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="select-fin-conta">Conta ou cartão</label>
+          <select id="select-fin-conta"><option value="">Sem conta vinculada</option></select>
+        </div>
+
+        <div class="campo">
+          <label for="select-fin-categoria">Categoria</label>
+          <select id="select-fin-categoria"><option value="">Sem categoria</option></select>
+        </div>
+
+        <div class="campo">
+          <label for="select-fin-membro">Responsável</label>
+          <select id="select-fin-membro"><option value="">Casa (geral)</option></select>
+        </div>
+
+        <div class="campo">
+          <label for="input-fin-parcelas">Parcelas</label>
+          <input type="number" id="input-fin-parcelas" min="1" max="48" value="1" />
+        </div>
+
+        <div class="campo campo-full">
+          <label for="input-fin-obs">Observações</label>
+          <input type="text" id="input-fin-obs" placeholder="Opcional" />
+        </div>
+
+        <div class="campo-full sheet-actions">
+          <button type="button" class="btn btn-soft" onclick="fecharSheets()">Cancelar</button>
+          <button type="submit" id="btn-submit-fin" class="btn btn-primary">Salvar lançamento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Conta / Cartão -->
+  <div id="sheet-conta" class="sheet-backdrop oculto">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Nova conta ou cartão</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
+      </div>
+      <form id="form-conta-fin" class="form-grid">
+        <div class="campo">
+          <label for="input-conta-nome">Nome</label>
+          <input type="text" id="input-conta-nome" placeholder="Nubank, Itaú, carteira..." required />
+        </div>
+        <div class="campo">
+          <label for="select-conta-tipo">Tipo</label>
+          <select id="select-conta-tipo">
+            <option value="conta">Conta corrente / digital</option>
+            <option value="carteira">Carteira / dinheiro</option>
+            <option value="cartao_credito">Cartão de crédito</option>
+          </select>
+        </div>
+        <div class="campo" id="box-saldo-inicial">
+          <label for="input-conta-saldo">Saldo inicial (R$)</label>
+          <input type="number" id="input-conta-saldo" step="0.01" value="0" />
+        </div>
+        <div class="campo oculto" id="box-limite-credito">
+          <label for="input-conta-limite">Limite (R$)</label>
+          <input type="number" id="input-conta-limite" step="0.01" min="0" value="0" />
+        </div>
+        <div class="campo oculto" id="box-dia-fechamento">
+          <label for="input-conta-fechamento">Dia de fechamento</label>
+          <input type="number" id="input-conta-fechamento" min="1" max="31" placeholder="5" />
+        </div>
+        <div class="campo oculto" id="box-dia-vencimento">
+          <label for="input-conta-vencimento">Dia de vencimento</label>
+          <input type="number" id="input-conta-vencimento" min="1" max="31" placeholder="12" />
+        </div>
+        <div class="campo">
+          <label for="input-conta-cor">Cor</label>
+          <input type="color" id="input-conta-cor" value="#2F5E4E" class="color-swatch color-swatch-wide" />
+        </div>
+        <div class="campo-full sheet-actions">
+          <button type="button" class="btn btn-soft" onclick="fecharSheets()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar conta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Meta -->
+  <div id="sheet-meta" class="sheet-backdrop oculto">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Orçamento por categoria</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
+      </div>
+      <form id="form-meta-fin" class="form-grid">
+        <div class="campo">
+          <label for="select-meta-categoria">Categoria de despesa</label>
+          <select id="select-meta-categoria" required></select>
+        </div>
+        <div class="campo">
+          <label for="input-meta-valor">Teto mensal (R$)</label>
+          <input type="number" id="input-meta-valor" step="0.01" min="1" placeholder="800,00" required />
+        </div>
+        <div class="campo-full sheet-actions">
+          <button type="button" class="btn btn-soft" onclick="fecharSheets()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar meta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7. Foto -->
+  <div id="modal-foto" class="sheet-backdrop oculto">
+    <div class="bottom-sheet" style="max-width:480px;">
+      <div class="sheet-header">
+        <h3 id="modal-foto-legenda">Foto da etiqueta</h3>
+        <button type="button" class="icon-btn icon-btn-ghost" onclick="fecharSheets()"><i data-lucide="x"></i></button>
+      </div>
+      <img id="modal-foto-img" src="" alt="Foto da etiqueta" style="width:100%;border-radius:10px;max-height:65vh;object-fit:contain;" />
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-stack" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>
